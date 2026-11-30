@@ -36,6 +36,12 @@ class Company:
 
 
 @dataclass(frozen=True)
+class Site:
+    name: str
+    url: str  # RSS- of Atom-feed
+
+
+@dataclass(frozen=True)
 class AppConfig:
     root: Path
     database: Path
@@ -60,6 +66,9 @@ class AppConfig:
     topics: tuple[Topic, ...]
     # Stuurt `run` de oude sjabloonposts naar Slack? De contentfunnel (`fesocials content`) is los hiervan.
     slack_legacy_posts: bool = True
+    sites: tuple[Site, ...] = ()
+    site_max_age_days: int = 14
+    site_per_feed: int = 15
 
 
 def load_config(path: Path) -> AppConfig:
@@ -79,6 +88,9 @@ def load_config(path: Path) -> AppConfig:
     topics = _topics(raw.get("topics"))
     linkedin = raw.get("linkedin") or {}
     news = raw.get("news") or {}
+    sites_raw = raw.get("sites") or {}
+    if not isinstance(sites_raw, dict):
+        raise ConfigError("sites moet een mapping zijn.")
     reddit = raw.get("reddit") or {}
     if not isinstance(linkedin, dict) or not isinstance(news, dict) or not isinstance(reddit, dict):
         raise ConfigError("news, reddit en linkedin moeten mappings zijn.")
@@ -114,7 +126,24 @@ def load_config(path: Path) -> AppConfig:
         companies=_companies(linkedin.get("companies") or []),
         topics=topics,
         slack_legacy_posts=bool((raw.get("slack") or {}).get("legacy_posts", True)),
+        sites=_sites(sites_raw.get("feeds") or []),
+        site_max_age_days=_int(sites_raw.get("max_age_days"), 14, "sites.max_age_days"),
+        site_per_feed=_int(sites_raw.get("per_feed"), 15, "sites.per_feed"),
     )
+
+
+def _sites(raw: object) -> tuple[Site, ...]:
+    if not isinstance(raw, list):
+        raise ConfigError("sites.feeds moet een lijst zijn.")
+    sites: list[Site] = []
+    for index, item in enumerate(raw, start=1):
+        if not isinstance(item, dict) or not item.get("name") or not item.get("url"):
+            raise ConfigError(f"sites.feeds {index}: name en url zijn nodig.")
+        url = str(item["url"]).strip()
+        if not url.startswith(("https://", "http://")):
+            raise ConfigError(f"sites.feeds {index}: url moet met https:// beginnen.")
+        sites.append(Site(str(item["name"]).strip(), url))
+    return tuple(sites)
 
 
 def _topics(raw: object) -> tuple[Topic, ...]:

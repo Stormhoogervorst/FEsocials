@@ -84,40 +84,50 @@ def week_messages(results: list[SlotResult], *, notice: str = "") -> list[dict]:
     return [_plain("\n".join(lines).rstrip())]
 
 
+POSTS_INTRO = (
+    "{count} LinkedIn-posts voor de week van {start}. Elke post staat klaar om te kopiëren; "
+    "de foto voeg je zelf toe. Er wordt nooit automatisch gepost.\n"
+    "Reageer op de regel boven een post met ✅ geplaatst, ✏️ aangepast geplaatst (definitieve tekst in de thread) "
+    "of ❌ niet gebruikt (reden in de thread). Cijfers na een week in de thread, bijvoorbeeld: "
+    "1200 vertoningen, 34 likes, 5 reacties."
+)
+
+
+def _warning(row: DraftRow) -> str:
+    """Eén korte regel als er iets is wat je vóór het plaatsen moet doen, anders niets."""
+    placeholders = row.payload.get("placeholders") or []
+    if placeholders:
+        return f"⚠️ Vul eerst in: {', '.join(placeholders)}"
+    review = row.payload.get("review") or {}
+    if not review.get("passed", False):
+        issues = [str(i) for i in review.get("issues") or [] if not str(i).startswith("(waarschuwing)")]
+        first = issues[0] if issues else "de controle keurde hem af"
+        return "⚠️ Niet door de controle: " + (first if len(first) <= 200 else first[:197] + "...")
+    return ""
+
+
+def posts_messages(results: list[SlotResult]) -> list[dict]:
+    """De posts van een week: per post een korte kopregel en daaronder de tekst als eigen bericht."""
+    rows = [r.draft for r in results if r.draft]
+    if not rows:
+        problems = "; ".join(r.selection.problem for r in results if r.selection.problem) or "geen bronnen"
+        return [_plain(f"Deze week geen posts: {problems}")]
+    first = rows[0].slot_date
+    messages = [_plain(POSTS_INTRO.format(count=len(rows), start=f"{first.day} {MONTHS[first.month - 1]}"))]
+    for index, row in enumerate(rows, start=1):
+        head = f"Post {index} van {len(rows)} · plaatsen op {_day(row.slot_date, _weekday_key(row))} · {MARKER} {row.slot_date.isoformat()}"
+        warning = _warning(row)
+        if warning:
+            head += "\n" + warning
+        messages.append(_plain(head))
+        messages.append(_plain(str(row.payload.get("post_text") or "")))
+    return messages
+
+
 def day_messages(row: DraftRow) -> list[dict]:
     payload = row.payload
     head = [context_line(row), f"Bron: {row.selection.get('summary') or '-'}"]
     head.extend(flags(row))
     head.extend(["", INSTRUCTION, f"{MARKER} {row.slot_date.isoformat()}"])
-    messages = [_plain("\n".join(head)), _plain(str(payload.get("post_text") or ""))]
-
-    extra: list[str] = []
-    slides = payload.get("carousel_slides") or []
-    if slides:
-        extra.append("Slide-outline:")
-        for index, slide in enumerate(slides, start=1):
-            extra.append(f"{index}. {slide.get('title', '')}")
-            if slide.get("text"):
-                extra.append(f"   {slide['text']}")
-        extra.append("")
-    poll = payload.get("poll")
-    if poll:
-        extra.append(f"Poll: {poll.get('question', '')}")
-        extra.extend(f"- {option}" for option in poll.get("options") or [])
-        extra.append("")
-    chart = payload.get("chart")
-    if chart:
-        extra.append(f"Datavraag: {chart.get('data_question', '')}")
-        extra.append(f"Grafiek: {chart.get('description', '')}")
-        extra.append("")
-    if payload.get("first_comment"):
-        extra.append("Voorstel eerste reactie (met link en UTM):")
-        extra.append(str(payload["first_comment"]))
-        extra.append("")
-    replies = payload.get("suggested_replies") or []
-    if replies:
-        extra.append("Voorbereide antwoorden en vervolgvragen:")
-        extra.extend(f"{index}. {reply}" for index, reply in enumerate(replies, start=1))
-    if extra:
-        messages.append(_plain("\n".join(extra).rstrip()))
-    return messages
+    # Alleen de kopregel en de tekst: geen slides, link of voorbereide antwoorden meer.
+    return [_plain("\n".join(head)), _plain(str(payload.get("post_text") or ""))]

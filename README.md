@@ -100,6 +100,12 @@ De taken staan in `schedule/nl.fesocials.content-week.plist` en `schedule/nl.fes
 
 Kopieer een blok onder `topics` in `config.yaml`. `queries` zijn de zoekopdrachten. `watchwords` zijn de woorden die de brief telt. Een `frame` wordt alleen een haak als minstens één woord uit `match` echt in de teksten staat.
 
+## Websites als bron
+
+Onder `sites.feeds` in `config.yaml` staan vakmedia met een RSS- of Atom-feed (Energeia, Solar Magazine, Energy Storage NL, Installatie.nl en andere). Elke run leest ze, en alleen artikelen van de laatste twee weken die een zoekterm of watchword van een onderwerp noemen, komen in de database. Een site toevoegen: een regel met `name` en `url` van de feed. Alleen `fesocials run --only sites` draait alleen deze bron.
+
+De onderwerpen zijn netcongestie, batterijopslag en laadpleinen. Bij het kiezen van een post krijgt een onderwerp met een item van de laatste tien dagen voorrang (`rotation.fresh_days` en `fresh_factor` in `config/content_plan.yaml`), zodat de posts aansluiten bij wat nu speelt.
+
 ## LinkedIn-sessie
 
 Nieuws, Reddit en de openbare index (zoekmachines die naar linkedin.com wijzen) werken zonder account.

@@ -66,7 +66,7 @@ chmod 600 "$ENV_FILE"
 echo "== Geplande taken (systemd)"
 cp "$APP_DIR"/deploy/systemd/*.service "$APP_DIR"/deploy/systemd/*.timer /etc/systemd/system/
 systemctl daemon-reload
-for t in fesocials-daily fesocials-feedback fesocials-learn fesocials-content-week fesocials-content-day fesocials-backup; do
+for t in fesocials-daily fesocials-feedback fesocials-learn fesocials-content-week fesocials-backup; do
   systemctl enable --now "$t.timer"
 done
 

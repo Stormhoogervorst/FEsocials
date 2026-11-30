@@ -16,9 +16,9 @@ Deze post is een Buy-post. Buy-posts zijn gewoon commercieel: ze verkopen de opl
 - Eén idee per post.
 - Vertaal elke feature naar een uitkomst voor de klant: "Flex stuurt nu ook op X, daardoor Y". Noem de sector voor wie het relevant is.
 - Platte tekst met regelafbreking, zoals LinkedIn die toont. Geen markdown, geen sterretjes, geen koppen, geen opsommingstekens. Geen emoji. Hoogstens drie hashtags, liever geen.
-- Geen link in de posttekst. De link komt alleen in first_comment, als {LINK}.
+- Geen link in de posttekst en geen eerste reactie: zet first_comment op null. De post moet op zichzelf staan.
 - Verboden: "In de snel veranderende wereld", "We zijn trots om aan te kondigen", opsommingen die klinken als een brochure, superlatieven zonder bewijs.
-- Schrijf in de ik- of wij-vorm vanuit de gevraagde afzender (author_persona).
+- Schrijf in de ik- of wij-vorm vanuit de gevraagde afzender (author_persona), maar noem je eigen functie of afdeling niet (dus niet "als directie" of "vanuit sales"). Schrijf zoals een mens op LinkedIn schrijft, niet zoals een organisatie.
 - Is rubriek gegeven (Friday Update), begin dan de eerste regel met "Friday Update: " en laat daarop het probleem van de lezer volgen, in dezelfde regel.
 
 ## Feiten
@@ -38,7 +38,7 @@ format is voor Buy altijd text.
 
 Geef alleen één JSON-object, zonder uitleg en zonder markdown eromheen:
 
-{"hook": "...", "post_text": "...", "carousel_slides": [], "poll": null, "chart": null, "cta": "de ene harde actie", "first_comment": "voorstel met {LINK}, of null", "suggested_replies": ["drie voorbereide antwoorden of vervolgvragen"], "facts_used": ["ids uit de bronnen, zoals case.stamhuis of offer.control_scan"], "placeholders": ["[INVULLEN: ...]"]}
+{"hook": "...", "post_text": "...", "carousel_slides": [], "poll": null, "chart": null, "cta": "de ene harde actie", "first_comment": null, "suggested_replies": [], "facts_used": ["ids uit de bronnen, zoals case.stamhuis of offer.control_scan"], "placeholders": ["[INVULLEN: ...]"]}
 
 ## Voorbeeld van een goede post
 

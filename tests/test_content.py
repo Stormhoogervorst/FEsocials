@@ -236,11 +236,14 @@ class PlannerTests(unittest.TestCase):
         thursday = slots_for_week(PLAN, d("2026-12-01"))[1]
         self.assertEqual(Planner(PLAN, FACTS, self.content).select(thursday).cluster.id, other)
 
-    def test_trust_cluster_without_evidence_becomes_a_poll(self):
+    def test_trust_cluster_without_evidence_becomes_a_question_and_a_poll_only_if_allowed(self):
         seed_cluster(self.store, self.content, phase="trust", theme="rendement_risico", label="zorg", evidence=False)
         thursday = slots_for_week(PLAN, d("2026-12-01"))[1]
         selection = Planner(PLAN, FACTS, self.content).select(thursday)
-        self.assertEqual(selection.format, "poll")
+        self.assertEqual(selection.format, "text")
+        self.assertTrue(any("open vraag" in note for note in selection.notes))
+        with_polls = replace(PLAN, formats={**PLAN.formats, "trust": ["text", "poll"]})
+        self.assertEqual(Planner(with_polls, FACTS, self.content).select(thursday).format, "poll")
 
     def test_dry_run_copy_leaves_the_real_database_alone(self):
         seed_cluster(self.store, self.content, phase="trust", theme="proces", label="x", evidence=True)
@@ -612,11 +615,10 @@ class GenerationTests(unittest.TestCase):
             self.assertTrue(row.payload["facts_used"])
             self.assertTrue(row.payload["review"]["passed"], row.payload["review"])
         discover, trust, buy = (r.draft for r in results)
-        self.assertEqual(discover.payload["format"], "carousel")
+        self.assertEqual([r.draft.payload["format"] for r in results], ["text", "text", "text"])
         self.assertTrue(discover.payload["source_cluster_ids"])
         self.assertTrue(trust.payload["source_cluster_ids"])
-        self.assertIn("fridayenergy.nl/?utm_source=linkedin", discover.payload["first_comment"])
-        self.assertNotIn("{LINK}", discover.payload["first_comment"])
+        self.assertIsNone(discover.payload["first_comment"])  # geen link en geen eerste reactie
         self.assertEqual(buy.payload["placeholders"][0], "[INVULLEN: klant uit de case]")
         self.assertTrue(buy.payload["post_text"].startswith("Friday Update"))
         self.assertTrue(any(f.startswith("case.") for f in buy.payload["facts_used"]))
@@ -698,7 +700,7 @@ class GenerationTests(unittest.TestCase):
         self.assertIs(messages[1]["mrkdwn"], False)
         self.assertIn("Bron: Discover", messages[0]["text"])
         self.assertIn("keer gehoord in", messages[0]["text"])
-        self.assertIn("Slide-outline", messages[2]["text"])
+        self.assertEqual(len(messages), 2)  # geen slides, link of voorbereide antwoorden meer
 
     def test_week_overview_lists_each_slot_with_source_and_hook(self):
         results = plan_week(self.generator(self.llm()), d("2026-12-01"))
@@ -886,3 +888,57 @@ def datetime_utc(day: str):
     from datetime import datetime, timezone
 
     return datetime.fromisoformat(day).replace(tzinfo=timezone.utc)
+
+
+class FreshnessTests(unittest.TestCase):
+    def test_a_cluster_with_recent_items_gets_priority(self):
+        from fesocials.content.planner import is_fresh
+
+        tmp, store, content = make_env()
+        try:
+            seed_cluster(store, content, phase="discover", theme="markt_context", label="oud onderwerp", n=4)
+            seed_cluster(store, content, phase="discover", theme="product", label="nieuw onderwerp", n=3)
+            store.conn.execute("UPDATE signals SET published_at = '2026-09-01T08:00:00+00:00' WHERE title LIKE 'oud%'")
+            store.conn.execute("UPDATE signals SET published_at = '2026-11-28T08:00:00+00:00' WHERE title LIKE 'nieuw%'")
+            store.conn.commit()
+            old, new = sorted(content.clusters("discover"), key=lambda c: c.label != "oud onderwerp")
+            self.assertEqual(new.latest, d("2026-11-28"))
+            self.assertTrue(is_fresh(new, d("2026-12-01"), PLAN.rotation))
+            self.assertFalse(is_fresh(old, d("2026-12-01"), PLAN.rotation))
+            self.assertGreater(old.priority, new.priority)  # zonder voorrang zou het oude onderwerp winnen
+            selection = Planner(PLAN, FACTS, content).select(slots_for_week(PLAN, d("2026-12-01"))[0])
+            self.assertEqual(selection.cluster.label, "nieuw onderwerp")
+        finally:
+            store.close()
+            tmp.cleanup()
+
+
+class WeeklyPostsTests(unittest.TestCase):
+    def test_three_ready_posts_each_with_a_short_head_line_and_the_text_alone(self):
+        from fesocials.content.deliver import posts_messages
+        from fesocials.content.feedback import group_concepts
+
+        tmp, store, content = make_env()
+        try:
+            seed_cluster(store, content, phase="discover", theme="markt_context", label="uitleg netcongestie", n=3)
+            seed_cluster(store, content, phase="trust", theme="rendement_risico", label="prijzen vallen tegen", n=4, pain=3, evidence=True)
+            results = plan_week(Generator(ROOT, SETTINGS, content, GenerationTests.llm(self)), d("2026-12-01"))
+            messages = posts_messages(results)
+            self.assertEqual(len(messages), 1 + 3 * 2)
+            self.assertIn("3 LinkedIn-posts", messages[0]["text"])
+            for index, row in enumerate(r.draft for r in results):
+                head, body = messages[1 + 2 * index]["text"], messages[2 + 2 * index]["text"]
+                self.assertTrue(head.startswith(f"Post {index + 1} van 3"))
+                self.assertIn(f"Concept-ID: {row.slot_date.isoformat()}", head)
+                self.assertEqual(body, row.payload["post_text"])
+            self.assertIn("Vul eerst in", messages[5]["text"])  # de Buy-post heeft nog een placeholder
+            self.assertNotIn("REVIEW", "".join(m["text"] for m in messages))
+
+            # Feedback op de kopregel of op de tekst komt bij het goede concept terecht.
+            slack = [{"ts": f"{100 + i}.0", "text": m["text"], "bot_id": "B1"} for i, m in enumerate(messages)]
+            groups = group_concepts(slack)
+            self.assertEqual(sorted(groups), [r.draft.slot_date for r in results])
+            self.assertEqual([m["text"] for m in groups[d("2026-12-03")]][1], results[1].draft.payload["post_text"])
+        finally:
+            store.close()
+            tmp.cleanup()

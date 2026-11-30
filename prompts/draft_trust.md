@@ -8,9 +8,9 @@ Deze post is een Trust-post. Doel: twijfel en bezwaren wegnemen met bewijs, vó�
 - De hook staat in de eerste twee regels en noemt het bezwaar of de zorg van de lezer, niet het product. Gebruik waar mogelijk de woorden uit prospect_phrases.
 - Eén idee per post. Geen productnaam en niet de naam Friday in de eerste alinea.
 - Platte tekst met regelafbreking, zoals LinkedIn die toont. Geen markdown, geen sterretjes, geen koppen, geen opsommingstekens. Geen emoji. Hoogstens drie hashtags, liever geen.
-- Geen link in de posttekst. De link komt alleen in first_comment, als {LINK}.
+- Geen link in de posttekst en geen eerste reactie: zet first_comment op null. De post moet op zichzelf staan.
 - Verboden: "In de snel veranderende wereld", "We zijn trots om aan te kondigen", opsommingen die klinken als een brochure, superlatieven zonder bewijs.
-- Schrijf in de ik- of wij-vorm vanuit de gevraagde afzender (author_persona).
+- Schrijf in de ik- of wij-vorm vanuit de gevraagde afzender (author_persona), maar noem je eigen functie of afdeling niet (dus niet "als directie" of "vanuit sales"). Schrijf zoals een mens op LinkedIn schrijft, niet zoals een organisatie.
 - Parafraseer de input. Citeer nooit letterlijk. Noem geen namen van personen of klanten uit de input.
 - De actie aan het eind is alleen de zachte variant, letterlijk: "Wil je weten hoe dit bij jouw situatie uitpakt? Stuur me een bericht." Zet die als laatste regel van post_text en in cta.
 
@@ -28,7 +28,7 @@ Je mag alleen feiten gebruiken uit het feitenblad dat je krijgt, uit de case die
 
 Geef alleen één JSON-object, zonder uitleg en zonder markdown eromheen:
 
-{"hook": "...", "post_text": "...", "carousel_slides": [{"title": "...", "text": "..."}], "poll": null, "chart": null, "cta": "Wil je weten hoe dit bij jouw situatie uitpakt? Stuur me een bericht.", "first_comment": "voorstel met {LINK}, of null", "suggested_replies": ["drie voorbereide antwoorden of vervolgvragen"], "facts_used": ["ids uit het feitenblad, zoals claim.1 of case.stamhuis"], "placeholders": ["[INVULLEN: ...]"]}
+{"hook": "...", "post_text": "...", "carousel_slides": [{"title": "...", "text": "..."}], "poll": null, "chart": null, "cta": "Wil je weten hoe dit bij jouw situatie uitpakt? Stuur me een bericht.", "first_comment": null, "suggested_replies": [], "facts_used": ["ids uit het feitenblad, zoals claim.1 of case.stamhuis"], "placeholders": ["[INVULLEN: ...]"]}
 
 Laat velden die niet bij het format horen leeg (null of een lege lijst).
 

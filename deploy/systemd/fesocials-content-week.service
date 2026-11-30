@@ -1,5 +1,5 @@
 [Unit]
-Description=FEsocials: weekoverzicht postconcepten naar Slack
+Description=FEsocials: de 3 posts van de week naar Slack
 Wants=network-online.target
 After=network-online.target
 

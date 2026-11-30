@@ -9,6 +9,13 @@ from datetime import date, datetime, timezone
 _TIME = "%Y-%m-%d %H:%M:%S"
 
 
+def _day(value: str) -> date | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).date()
+    except ValueError:
+        return None
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).strftime(_TIME)
 
@@ -70,6 +77,7 @@ class Cluster:
     evidence_available: bool
     phrases: tuple[str, ...]
     item_ids: tuple[int, ...] = ()
+    latest: date | None = None  # datum van het nieuwste item (publicatie, anders ophaaldatum)
 
     @property
     def priority(self) -> float:
@@ -248,7 +256,7 @@ class ContentStore:
         rows = self.conn.execute(
             """
             SELECT s.id AS sid, s.source, a.segment, a.role, a.pain, a.evidence_available,
-                   a.prospect_phrases
+                   a.prospect_phrases, COALESCE(s.published_at, s.fetched_at) AS seen
             FROM cluster_items ci
             JOIN item_analysis a ON a.signal_id = ci.signal_id
             JOIN signals s ON s.id = ci.signal_id
@@ -279,6 +287,7 @@ class ContentStore:
             evidence_available=yes * 2 > len(rows),
             phrases=tuple(phrase for phrase, _ in phrases.most_common(8)),
             item_ids=tuple(int(r["sid"]) for r in rows),
+            latest=max((_day(r["seen"]) for r in rows if r["seen"]), default=None),
         )
 
     def cluster_signals(self, cluster: Cluster, limit: int = 8) -> list[sqlite3.Row]:
