@@ -18,6 +18,8 @@ rotation:
   growth_factor: 1.5         # ... tenzij de frequentie minstens zoveel keer zo hoog is
   growth_min_extra: 3        # ... en er minstens zoveel items bij zijn gekomen
   buy_weeks: 8               # dezelfde case of hetzelfde aanbod niet binnen zoveel weken opnieuw in Buy
+  fresh_days: 10             # een cluster met een item van hooguit zoveel dagen oud is actueel ...
+  fresh_factor: 1.5          # ... en krijgt zoveel keer voorrang bij het kiezen
 
 personas:                    # author_persona per fase: directie, sales_partner, techniek, bedrijfspagina
   discover: directie

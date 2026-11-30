@@ -119,6 +119,8 @@ class Rotation:
     growth_factor: float = 1.5
     growth_min_extra: int = 3
     buy_weeks: int = 8
+    fresh_days: int = 10  # een cluster met een item van hooguit zoveel dagen oud is actueel ...
+    fresh_factor: float = 1.5  # ... en krijgt zoveel keer voorrang
 
 
 @dataclass(frozen=True)
@@ -266,6 +268,8 @@ def load_plan(path: Path) -> PlanConfig:
         growth_factor=float(rotation_raw.get("growth_factor", 1.5)),
         growth_min_extra=int(rotation_raw.get("growth_min_extra", 3)),
         buy_weeks=int(rotation_raw.get("buy_weeks", 8)),
+        fresh_days=int(rotation_raw.get("fresh_days", 10)),
+        fresh_factor=float(rotation_raw.get("fresh_factor", 1.5)),
     )
     personas = raw.get("personas") or {}
     persona_map = {phase: str(personas.get(phase) or "") for phase in PHASES}

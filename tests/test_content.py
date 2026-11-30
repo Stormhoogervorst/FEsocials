@@ -886,3 +886,26 @@ def datetime_utc(day: str):
     from datetime import datetime, timezone
 
     return datetime.fromisoformat(day).replace(tzinfo=timezone.utc)
+
+
+class FreshnessTests(unittest.TestCase):
+    def test_a_cluster_with_recent_items_gets_priority(self):
+        from fesocials.content.planner import is_fresh
+
+        tmp, store, content = make_env()
+        try:
+            seed_cluster(store, content, phase="discover", theme="markt_context", label="oud onderwerp", n=4)
+            seed_cluster(store, content, phase="discover", theme="product", label="nieuw onderwerp", n=3)
+            store.conn.execute("UPDATE signals SET published_at = '2026-09-01T08:00:00+00:00' WHERE title LIKE 'oud%'")
+            store.conn.execute("UPDATE signals SET published_at = '2026-11-28T08:00:00+00:00' WHERE title LIKE 'nieuw%'")
+            store.conn.commit()
+            old, new = sorted(content.clusters("discover"), key=lambda c: c.label != "oud onderwerp")
+            self.assertEqual(new.latest, d("2026-11-28"))
+            self.assertTrue(is_fresh(new, d("2026-12-01"), PLAN.rotation))
+            self.assertFalse(is_fresh(old, d("2026-12-01"), PLAN.rotation))
+            self.assertGreater(old.priority, new.priority)  # zonder voorrang zou het oude onderwerp winnen
+            selection = Planner(PLAN, FACTS, content).select(slots_for_week(PLAN, d("2026-12-01"))[0])
+            self.assertEqual(selection.cluster.label, "nieuw onderwerp")
+        finally:
+            store.close()
+            tmp.cleanup()

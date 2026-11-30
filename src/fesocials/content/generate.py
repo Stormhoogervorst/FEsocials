@@ -373,6 +373,8 @@ def _cluster_block(gen: Generator, label: str, cluster: Cluster) -> list[str]:
         f"  {cluster.frequency} keer gehoord in {len(cluster.sources)} bronnen, pijn {cluster.pain}, "
         f"bewijs beschikbaar: {'ja' if cluster.evidence_available else 'nee'}",
     ]
+    if cluster.latest:
+        lines.append(f"  nieuwste item: {cluster.latest.isoformat()} (is het recent, haak dan aan bij wat nu speelt)")
     if cluster.phrases:
         lines.append("  prospect_phrases: " + "; ".join(cluster.phrases))
     for text in gen.content.cluster_texts(cluster, limit=6):

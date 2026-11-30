@@ -474,3 +474,76 @@ class LinkedInFeedTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SiteTests(unittest.TestCase):
+    """Vaste websites: alleen relevante, recente artikelen, en een kapotte site stopt de rest niet."""
+
+    FEED = """<?xml version="1.0"?><rss><channel>
+      <item><title>Bedrijfsbatterij lost netcongestie op bij teler</title><link>https://a.test/1</link>
+        <description>Een batterijsysteem achter de meter.</description><pubDate>{recent}</pubDate></item>
+      <item><title>Nieuwe cao voor schilders</title><link>https://a.test/2</link>
+        <description>Niets met energie.</description><pubDate>{recent}</pubDate></item>
+      <item><title>Laadplein voor e-trucks geopend</title><link>https://a.test/3</link>
+        <description>Twaalf snelladers.</description><pubDate>{old}</pubDate></item>
+    </channel></rss>"""
+
+    def config(self, feeds):
+        from dataclasses import replace
+
+        base = load_config(Path(__file__).resolve().parents[1] / "config.yaml")
+        from fesocials.config import Site
+
+        return replace(base, sites=tuple(Site(n, u) for n, u in feeds), request_delay=0)
+
+    def client(self, pages):
+        class Response:
+            def __init__(self, body):
+                self.body = body
+
+        class Client:
+            def get(self, url):
+                if url not in pages:
+                    raise SourceFailure("HTTP 404")
+                return Response(pages[url])
+
+        return Client()
+
+    def test_only_recent_articles_about_a_topic_are_kept_and_a_broken_site_is_a_warning(self):
+        from email.utils import format_datetime
+        from datetime import timedelta
+
+        from fesocials.sources.sites import SiteSource
+
+        now = datetime.now(timezone.utc)
+        feed = self.FEED.format(recent=format_datetime(now - timedelta(days=1)), old=format_datetime(now - timedelta(days=60)))
+        config = self.config([("Vakblad", "https://a.test/feed"), ("Kapot", "https://b.test/feed")])
+        outcome = SiteSource().collect(config, self.client({"https://a.test/feed": feed}))
+        self.assertEqual([s.title for s in outcome.signals], ["Bedrijfsbatterij lost netcongestie op bij teler"])
+        kept = outcome.signals[0]
+        self.assertEqual(kept.source, "news")
+        self.assertEqual(kept.outlet, "Vakblad")
+        self.assertEqual(kept.channel, "site:Vakblad")
+        self.assertIn("batterijopslag", kept.topic_ids)
+        self.assertIn("netcongestie", kept.topic_ids)
+        self.assertTrue(any("Kapot" in w for w in outcome.warnings))
+
+    def test_no_sites_is_skipped_and_all_sites_failing_is_a_failure(self):
+        from fesocials.sources.sites import SiteSource
+
+        with self.assertRaises(SkipSource):
+            SiteSource().collect(self.config([]), self.client({}))
+        with self.assertRaises(SourceFailure):
+            SiteSource().collect(self.config([("Kapot", "https://b.test/feed")]), self.client({}))
+
+    def test_the_config_has_working_site_entries_and_rejects_bad_ones(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "config.yaml")
+        self.assertTrue(config.sites)
+        self.assertTrue(all(site.url.startswith("https://") for site in config.sites))
+        self.assertIn("laadinfra", [topic.id for topic in config.topics])
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.yaml"
+            text = (Path(__file__).resolve().parents[1] / "config.yaml").read_text(encoding="utf-8")
+            path.write_text(text.replace('url: "https://energeia.nl/feed"', 'url: "energeia.nl/feed"'), encoding="utf-8")
+            with self.assertRaises(ConfigError):
+                load_config(path)

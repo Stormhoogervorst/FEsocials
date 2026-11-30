@@ -20,6 +20,23 @@ reddit:
     - thenetherlands
     - ondernemers
 
+# Vaste websites als bron (RSS- of Atom-feed). Alleen artikelen die een zoekterm of watchword van
+# een onderwerp hieronder noemen, komen in de database. Een site toevoegen: naam en feed-URL.
+# Een site zonder feed werkt niet; zoek op de site naar "RSS" of probeer /feed of /rss achter het adres.
+sites:
+  max_age_days: 14       # oudere artikelen worden overgeslagen
+  per_feed: 15           # maximaal zoveel relevante artikelen per site per run
+  feeds:
+    - {name: Energeia, url: "https://energeia.nl/feed"}
+    - {name: Solar Magazine, url: "https://www.solarmagazine.nl/rss"}
+    - {name: Energy Storage NL, url: "https://www.energystoragenl.nl/feed/"}
+    - {name: Change Inc., url: "https://www.change.inc/feed"}
+    - {name: Duurzaam Ondernemen, url: "https://www.duurzaam-ondernemen.nl/feed/"}
+    - {name: Installatie.nl, url: "https://www.installatie.nl/feed/"}
+    - {name: Transport Media, url: "https://www.transportmedia.nl/feed/"}
+    - {name: Nederlands Transport, url: "https://www.nt.nl/rss"}
+    - {name: NOS Economie, url: "https://feeds.nos.nl/nosnieuwseconomie"}
+
 # Je feed, bedrijfspagina's en trefwoordzoeken. Alleen met een eigen sessie.
 # Nieuws, Reddit en de openbare index werken zonder login.
 linkedin:
@@ -99,7 +116,48 @@ topics:
         observation: De panelen liggen er, maar de ergernis begint bij stroom die je niet kwijt kunt.
         question: Lever jij al terug, of word je beperkt, en wat doe je met de stroom die overblijft?
 
-# Tweede onderwerp: kopieer het blok hierboven, geef een nieuw id en pas queries aan.
+  - id: batterijopslag
+    label: Batterijopslag
+    queries:
+      - batterijopslag
+      - energieopslag
+      - bedrijfsbatterij
+      - batterijsysteem
+    subreddits:
+      - thenetherlands
+      - ondernemers
+    watchwords:
+      - batterij
+      - onbalans
+      - negatieve stroomprijs
+      - negatieve prijzen
+      - peak shaving
+      - saldering
+      - dynamisch contract
+      - congestiemanagement
+    frames: []
+
+  - id: laadinfra
+    label: Laadpleinen en laadinfra
+    queries:
+      - laadplein
+      - laadinfrastructuur
+      - elektrische vrachtwagen
+      - snellader
+    subreddits:
+      - thenetherlands
+    watchwords:
+      - laadpaal
+      - laadpalen
+      - laadpunt
+      - e-truck
+      - zero-emissiezone
+      - zero emissie
+      - wagenpark
+      - elektrisch vervoer
+    frames: []
+
+# Nog een onderwerp: kopieer het blok hierboven, geef een nieuw id en pas queries aan.
 #  - id: personeelstekort
 #    label: Personeelstekort
 #    queries:

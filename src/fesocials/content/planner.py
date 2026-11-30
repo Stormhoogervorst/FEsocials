@@ -102,6 +102,10 @@ def cluster_eligible(cluster: Cluster, usage: Usage | None, on: date, rotation: 
     return cluster.frequency >= max(base * rotation.growth_factor, base + rotation.growth_min_extra)
 
 
+def is_fresh(cluster: Cluster, on: date, rotation: Rotation) -> bool:
+    return cluster.latest is not None and 0 <= (on - cluster.latest).days <= rotation.fresh_days
+
+
 def _weeks_since(usage: Usage | None, on: date) -> float | None:
     if usage is None:
         return None
@@ -209,6 +213,10 @@ class Planner:
     def _prior(self, on: date) -> DraftRow | None:
         return self.content.last_draft_before(on)
 
+    def _score(self, cluster: Cluster, on: date) -> float:
+        """Prioriteit, met voorrang voor wat nu speelt: zo blijven de posts actueel."""
+        return cluster.priority * (self.plan.rotation.fresh_factor if is_fresh(cluster, on, self.plan.rotation) else 1)
+
     def _pick_cluster(
         self,
         phase: str,
@@ -222,7 +230,7 @@ class Planner:
             for cluster in self.content.clusters(phase)
             if cluster_eligible(cluster, self.content.last_usage("cluster", cluster.id), on, self.plan.rotation)
         ]
-        candidates.sort(key=lambda c: (-c.priority, -c.frequency, c.id))
+        candidates.sort(key=lambda c: (-self._score(c, on), -c.frequency, c.id))
         if not candidates:
             return None
         if prior is None:
