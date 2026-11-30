@@ -1,0 +1,108 @@
+database: data/signals.db
+brief: data/brief.md
+days: 14
+request_delay_seconds: 1
+
+news:
+  per_query: 20
+
+reddit:
+  per_query: 25
+  comment_threads: 12
+  window: year
+  # Deze groepen worden zelf uitgelezen, niet alleen als er toevallig een zoekwoord in staat.
+  subreddits:
+    - thenetherlands
+    - ondernemers
+
+# Je feed, bedrijfspagina's en trefwoordzoeken. Alleen met een eigen sessie.
+# Nieuws, Reddit en de openbare index werken zonder login.
+linkedin:
+  enabled: true
+  session: data/linkedin_session.json
+  headless: true
+  feed_posts: 40
+  posts_per_company: 8
+  search_results: 15
+  comments_per_post: 8
+  comment_posts: 15
+  delay_seconds: 4
+  companies:
+    - name: Liander
+      url: https://www.linkedin.com/company/liander/
+    - name: Enexis
+      url: https://www.linkedin.com/company/enexis/
+    - name: Stedin
+      url: https://www.linkedin.com/company/stedin/
+    - name: TenneT
+      url: https://www.linkedin.com/company/tennet/
+    - name: Netbeheer Nederland
+      url: https://www.linkedin.com/company/netbeheer-nederland/
+    - name: MKB-Nederland
+      url: https://www.linkedin.com/company/mkb-nederland/
+    - name: VNO-NCW
+      url: https://www.linkedin.com/company/vno-ncw/
+
+topics:
+  - id: netcongestie
+    label: Netcongestie
+    queries:
+      - netcongestie
+      - transportschaarste
+      - wachtrij netaansluiting
+    subreddits:
+      - thenetherlands
+      - ondernemers
+    watchwords:
+      - wachtrij
+      - aansluiting
+      - transportcapaciteit
+      - batterij
+      - teruglevering
+      - congestiemanagement
+      - netbeheerder
+      - aggregaat
+    frames:
+      - id: wachtrij
+        match: [wachtrij, wachtlijst, wachttijd]
+        title: De wachtrij is het verhaal
+        observation: De klacht gaat bijna nooit over megawatt. Het gaat over een datum die opschuift en een investering die stilvalt.
+        question: Hoe lang wacht jouw aansluiting nu, en welke order of uitbreiding ligt daardoor stil?
+      - id: aansluiting
+        match: [aansluiting, netaansluiting, transportcapaciteit, transportschaarste]
+        title: De aansluiting bepaalt het tempo
+        observation: Uitbreiden, verduurzamen of een nieuwe locatie openen hangt aan een aansluiting die de ondernemer niet in de hand heeft.
+        question: Wat heb je uitgesteld omdat de aansluiting niet rondkwam?
+      - id: workaround
+        match: [batterij, opslag, aggregaat, diesel, congestiemanagement]
+        title: De noodoplossing wordt een kostenpost
+        observation: Batterijen, aggregaten en flexcontracten duiken op als de aansluiting niet komt. Dat is een maandelijkse rekening, geen plan.
+        question: Welke workaround gebruik je nu, en wat kost die je per maand?
+      - id: netbeheerder
+        match: [netbeheerder, netbeheerders]
+        title: De netbeheerder zit aan de knoppen
+        observation: De berichten gaan over wat netbeheerders, provincies en Den Haag afspreken. De ondernemer komt erin voor als degene die een datum krijgt.
+        question: Welke toezegging heb je van de netbeheerder, en welke datum staat er nu echt?
+      - id: ondernemer
+        match: [kleine ondernemers, mkb, ondernemer]
+        title: Het raakt de ondernemer, niet alleen het net
+        observation: Zodra het woord ondernemer valt, gaat het niet meer over capaciteit maar over een bedrijf dat niet kan uitbreiden, laden of opleveren.
+        question: Waar loop jij als ondernemer nu concreet vast, en wat kost je dat per maand?
+      - id: teruglevering
+        match: [teruglevering, invoeding]
+        title: Opwekken mag, terugleveren niet
+        observation: De panelen liggen er, maar de ergernis begint bij stroom die je niet kwijt kunt.
+        question: Lever jij al terug, of word je beperkt, en wat doe je met de stroom die overblijft?
+
+# Tweede onderwerp: kopieer het blok hierboven, geef een nieuw id en pas queries aan.
+#  - id: personeelstekort
+#    label: Personeelstekort
+#    queries:
+#      - personeelstekort mkb
+#    subreddits:
+#      - ondernemers
+#      - thenetherlands
+#    watchwords:
+#      - vacatures
+#      - loon
+#    frames: []

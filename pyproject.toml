@@ -1,0 +1,23 @@
+[project]
+name = "fesocials"
+version = "0.1.0"
+description = "Centrale signalen uit nieuws, Reddit en LinkedIn voor posts over wat ondernemers bezighoudt."
+readme = "README.md"
+requires-python = ">=3.10,<3.14"
+dependencies = [
+    "scrapling[fetchers]>=0.3",
+    "PyYAML>=6",
+]
+
+[project.optional-dependencies]
+linkedin = ["linkedin-scraper>=3.1,<4"]
+
+[project.scripts]
+fesocials = "fesocials.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

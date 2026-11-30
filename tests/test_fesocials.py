@@ -1,0 +1,501 @@
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fesocials.brief import render_brief
+from fesocials.config import Frame, Topic, load_config
+from fesocials.errors import ConfigError, SkipSource, SourceFailure
+from fesocials.models import CollectOutcome, Signal, StoredSignal
+from fesocials.pipeline import execute, merge_signals
+from fesocials.sources.feeds import parse_feed
+from fesocials.sources.linkedin_public import parse_ddg
+from fesocials.sources.linkedin_session import _company_posts
+from fesocials.sources.reddit import parse_comments, parse_listing
+from fesocials.store import Store
+from fesocials.text import matches_queries
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def signal(**kwargs) -> Signal:
+    data = {
+        "source": "news",
+        "topic_ids": ("netcongestie",),
+        "title": "Bedrijven wachten jaren op een aansluiting",
+        "body": "De wachtrij voor een netaansluiting schuift op.",
+        "url": "https://nos.nl/artikel/1",
+    }
+    data.update(kwargs)
+    return Signal(**data)
+
+
+class TextTests(unittest.TestCase):
+    def test_query_match_accepts_split_words_and_hyphen(self):
+        self.assertTrue(matches_queries("De net-congestie groeit.", ("netcongestie",)))
+        self.assertTrue(
+            matches_queries(
+                "Er is een wachtrij voor de netaansluiting van het pand.",
+                ("wachtrij netaansluiting",),
+            )
+        )
+        self.assertFalse(matches_queries("Alleen een wachtrij bij de kassa.", ("wachtrij netaansluiting",)))
+
+    def test_fingerprint_ignores_utm_and_host_case(self):
+        left = signal(url="https://NOS.nl/artikel/1?utm_source=nieuwsbrief")
+        right = signal(url="https://nos.nl/artikel/1")
+        self.assertEqual(left.fingerprint, right.fingerprint)
+
+
+class FeedTests(unittest.TestCase):
+    def test_rss_item(self):
+        payload = b"""<?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel>
+          <item>
+            <title>Bedrijven wachten jaren op een aansluiting - NOS</title>
+            <link>https://news.google.com/rss/articles/ABC</link>
+            <pubDate>Mon, 30 Nov 2026 08:00:00 GMT</pubDate>
+            <description>&lt;a href="x"&gt;De wachtrij schuift op.&lt;/a&gt;</description>
+            <source url="https://nos.nl">NOS</source>
+          </item>
+        </channel></rss>
+        """
+        items = parse_feed(payload)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].title, "Bedrijven wachten jaren op een aansluiting")
+        self.assertEqual(items[0].outlet, "NOS")
+        self.assertIn("wachtrij", items[0].body)
+        self.assertEqual(items[0].published_at, datetime(2026, 11, 30, 8, 0, tzinfo=timezone.utc))
+
+
+class RedditTests(unittest.TestCase):
+    def test_listing_and_comments(self):
+        posts = parse_listing(
+            {
+                "data": {
+                    "children": [
+                        {
+                            "kind": "t3",
+                            "data": {
+                                "title": "Netcongestie en mijn uitbreiding",
+                                "selftext": "Ik wacht al twee jaar.",
+                                "permalink": "/r/thenetherlands/comments/abc/netcongestie/",
+                                "author": "someone",
+                                "subreddit": "thenetherlands",
+                                "created_utc": 1764500000,
+                                "score": 12,
+                                "num_comments": 3,
+                            },
+                        }
+                    ]
+                }
+            }
+        )
+        self.assertEqual(posts[0].url, "https://www.reddit.com/r/thenetherlands/comments/abc/netcongestie/")
+        self.assertEqual(posts[0].score, 12)
+        comments = parse_comments(
+            [
+                {},
+                {
+                    "data": {
+                        "children": [
+                            {
+                                "kind": "t1",
+                                "data": {
+                                    "stickied": True,
+                                    "author": "AutoModerator",
+                                    "body": "regels " * 20,
+                                },
+                            },
+                            {
+                                "kind": "t1",
+                                "data": {
+                                    "author": "a",
+                                    "body": "De aansluiting is pas in 2029 toegezegd door de netbeheerder.",
+                                },
+                            },
+                            {"kind": "t1", "data": {"author": "b", "body": "kort"}},
+                        ]
+                    }
+                },
+            ]
+        )
+        self.assertEqual(len(comments), 1)
+        self.assertIn("2029", comments[0])
+
+    def test_pullpush_submission_and_comment(self):
+        from fesocials.sources.reddit import parse_pullpush_comments, parse_pullpush_submissions
+
+        posts = parse_pullpush_submissions(
+            {
+                "data": [
+                    {
+                        "id": "abc",
+                        "title": "Netcongestie en mijn uitbreiding",
+                        "selftext": "[removed]",
+                        "permalink": "/r/ondernemers/comments/abc/netcongestie/",
+                        "author": "someone",
+                        "subreddit": "ondernemers",
+                        "created_utc": 1764500000,
+                        "score": 4,
+                        "num_comments": 2,
+                    }
+                ]
+            }
+        )
+        self.assertEqual(posts[0].body, "")
+        self.assertEqual(posts[0].post_id, "abc")
+        self.assertTrue(posts[0].url.startswith("https://www.reddit.com/r/ondernemers/"))
+        parsed = parse_pullpush_comments(
+            {
+                "data": [
+                    {
+                        "body": "De aansluiting is pas in 2029 toegezegd door de netbeheerder.",
+                        "permalink": "/r/thenetherlands/comments/abc/netcongestie/def/",
+                        "link_id": "t3_abc",
+                        "author": "a",
+                        "subreddit": "thenetherlands",
+                        "created_utc": 1764501000,
+                    }
+                ]
+            }
+        )
+        self.assertEqual(parsed[0].link_id, "abc")
+        self.assertIn("2029", parsed[0].body)
+
+
+class SearchResultTests(unittest.TestCase):
+    def test_duckduckgo_unwraps_linkedin_link(self):
+        class Link:
+            def __init__(self, text, href):
+                self.text = text
+                self._href = href
+
+            def __getitem__(self, key):
+                if key == "href":
+                    return self._href
+                raise KeyError(key)
+
+        class Node:
+            def __init__(self):
+                self._link = Link(
+                    "Netcongestie raakt uitbreiding",
+                    "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.linkedin.com%2Fposts%2Fvoorbeeld",
+                )
+
+            def css(self, selector):
+                if selector in {"a.result__a", "a"}:
+                    return [self._link]
+                if selector == ".result__snippet":
+                    return [Link("De wachtrij voor aansluiting groeit.", "")]
+                return []
+
+        class Page:
+            def css(self, selector):
+                if selector == ".result":
+                    return [Node()]
+                return []
+
+        items = parse_ddg(Page())
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].url, "https://www.linkedin.com/posts/voorbeeld")
+        self.assertEqual(items[0].outlet, "LinkedIn")
+
+
+class StoreTests(unittest.TestCase):
+    def test_ingest_dedupes_and_keeps_both_topics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "signals.db")
+            try:
+                new, refreshed = store.ingest([signal()])
+                self.assertEqual((new, refreshed), (1, 0))
+                new, refreshed = store.ingest(
+                    [signal(topic_ids=("personeel",), body="De wachtrij voor een netaansluiting schuift verder op.")]
+                )
+                self.assertEqual((new, refreshed), (0, 1))
+                rows = store.latest(10)
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0].topic_ids, ("netcongestie", "personeel"))
+                self.assertIn("verder", rows[0].body)
+            finally:
+                store.close()
+
+
+class PipelineTests(unittest.TestCase):
+    def test_execute_isolates_failures(self):
+        class Dummy:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        class Ok:
+            name = "news"
+
+            def collect(self, config, client):
+                return CollectOutcome([signal()], [])
+
+        class Skip:
+            name = "linkedin-session"
+
+            def collect(self, config, client):
+                raise SkipSource("geen sessie")
+
+        class Bad:
+            name = "reddit"
+
+            def collect(self, config, client):
+                raise SourceFailure("HTTP 500")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "signals.db")
+            try:
+                reports = execute(object(), [Ok(), Skip(), Bad()], store, client_factory=Dummy)
+                self.assertEqual(reports[0].new, 1)
+                self.assertIn("geen sessie", reports[1].note)
+                self.assertIn("HTTP 500", reports[2].error)
+                self.assertEqual(len(store.latest(10)), 1)
+            finally:
+                store.close()
+
+    def test_merge_combines_topics_and_keeps_richer_body(self):
+        merged = merge_signals(
+            [
+                signal(body="kort"),
+                signal(topic_ids=("personeel",), body="een veel langer verhaal over de wachtrij"),
+            ]
+        )
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0].topic_ids, ("netcongestie", "personeel"))
+        self.assertIn("langer", merged[0].body)
+
+
+class BriefTests(unittest.TestCase):
+    def test_frame_appears_only_when_the_word_is_present(self):
+        topic = Topic(
+            id="netcongestie",
+            label="Netcongestie",
+            queries=("netcongestie",),
+            subreddits=(),
+            watchwords=("wachtrij", "batterij"),
+            frames=(
+                Frame("wachtrij", ("wachtrij",), "De wachtrij is het verhaal", "De datum schuift op.", "Wat ligt er stil?"),
+                Frame("batterij", ("batterij",), "Opslag", "Batterijen duiken op.", "Wat kost het?"),
+            ),
+        )
+        item = StoredSignal(
+            id=1,
+            fingerprint="x",
+            source="news",
+            topic_ids=("netcongestie",),
+            title="Bedrijven wachten jaren op een aansluiting",
+            body="De wachtrij voor de netaansluiting schuift opnieuw op.",
+            url="https://nos.nl/l/1",
+            author="",
+            outlet="NOS",
+            channel="google-news",
+            published_at=datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc),
+            fetched_at=datetime(2026, 11, 30, 8, 0, tzinfo=timezone.utc),
+            score=None,
+            comments=None,
+        )
+        text = render_brief(
+            (topic,),
+            [item],
+            generated=datetime(2026, 11, 30, 10, tzinfo=timezone.utc),
+            days=14,
+        )
+        self.assertIn("De wachtrij is het verhaal", text)
+        self.assertNotIn("### Opslag", text)
+        self.assertIn("wachtrij 1", text)
+        self.assertIn("https://nos.nl/l/1", text)
+        self.assertIn("Wat ligt er stil?", text)
+
+    def test_empty_brief_points_at_run(self):
+        topic = Topic("netcongestie", "Netcongestie", ("netcongestie",), (), (), ())
+        text = render_brief((topic,), [], generated=datetime(2026, 11, 30, tzinfo=timezone.utc), days=14)
+        self.assertIn("fesocials run", text)
+
+    def test_feed_and_subreddit_sections(self):
+        topic = Topic("netcongestie", "Netcongestie", ("netcongestie",), ("ondernemers",), (), ())
+        when = datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc)
+        feed = StoredSignal(
+            id=1,
+            fingerprint="feed",
+            source="linkedin",
+            topic_ids=(),
+            title="Vandaag een rondje langs drie ondernemers over hun aansluiting",
+            body="De wachttijd verschilt per regio.",
+            url="https://www.linkedin.com/feed/update/urn:li:activity:1",
+            author="Ada",
+            outlet="Ada",
+            channel="feed",
+            published_at=when,
+            fetched_at=when,
+            score=None,
+            comments=None,
+        )
+        group = StoredSignal(
+            id=2,
+            fingerprint="sub",
+            source="reddit",
+            topic_ids=(),
+            title="Hoe zit het met pensioenopbouw?",
+            body="",
+            url="https://www.reddit.com/r/ondernemers/comments/abc/pensioen",
+            author="",
+            outlet="r/ondernemers",
+            channel="subreddit",
+            published_at=when,
+            fetched_at=when,
+            score=None,
+            comments=None,
+        )
+        text = render_brief(
+            (topic,),
+            [feed, group],
+            generated=datetime(2026, 11, 30, 10, tzinfo=timezone.utc),
+            days=14,
+            subreddits=("ondernemers",),
+        )
+        self.assertIn("## Je LinkedIn-feed", text)
+        self.assertIn("Ada", text)
+        self.assertIn("### r/ondernemers", text)
+        self.assertIn("pensioenopbouw", text)
+
+    def test_posts_follow_the_same_frames(self):
+        from fesocials.brief import build_posts
+        from fesocials.slack import slack_messages
+
+        topic = Topic(
+            id="netcongestie",
+            label="Netcongestie",
+            queries=("netcongestie",),
+            subreddits=(),
+            watchwords=(),
+            frames=(
+                Frame("wachtrij", ("wachtrij",), "De wachtrij is het verhaal", "De datum schuift op.", "Wat ligt er stil?"),
+                Frame("batterij", ("batterij",), "Opslag", "Batterijen duiken op.", "Wat kost het?"),
+            ),
+        )
+        item = StoredSignal(
+            id=1,
+            fingerprint="x",
+            source="news",
+            topic_ids=("netcongestie",),
+            title="Bedrijven wachten jaren op een aansluiting",
+            body="De wachtrij voor de netaansluiting schuift opnieuw op.",
+            url="https://nos.nl/l/1",
+            author="",
+            outlet="NOS",
+            channel="google-news",
+            published_at=datetime(2026, 11, 28, 8, 0, tzinfo=timezone.utc),
+            fetched_at=datetime(2026, 11, 30, 8, 0, tzinfo=timezone.utc),
+            score=None,
+            comments=None,
+        )
+        posts = build_posts((topic,), [item])
+        self.assertEqual(len(posts), 1)
+        self.assertEqual(posts[0].title, "De wachtrij is het verhaal")
+        self.assertIn("Wat ligt er stil?", posts[0].text)
+        self.assertNotIn("Batterijen", posts[0].text)
+        messages = slack_messages(posts, generated=datetime(2026, 11, 30, 10, tzinfo=timezone.utc))
+        self.assertEqual(len(messages), 2)
+        self.assertIn("1 post", messages[0]["text"])
+        self.assertEqual(messages[1]["blocks"][0]["text"]["text"], "De wachtrij is het verhaal")
+        self.assertIn("Wat ligt er stil?", messages[1]["text"])
+
+
+class ConfigTests(unittest.TestCase):
+    def test_shipped_config_loads(self):
+        config = load_config(ROOT / "config.yaml")
+        self.assertEqual(config.topics[0].id, "netcongestie")
+        self.assertEqual(config.linkedin_feed_posts, 40)
+        self.assertEqual(config.linkedin_comment_posts, 15)
+        self.assertEqual(config.reddit_comment_threads, 12)
+        self.assertTrue(str(config.database).endswith("signals.db"))
+        self.assertGreaterEqual(len(config.companies), 1)
+
+    def test_missing_file(self):
+        with self.assertRaises(ConfigError):
+            load_config(ROOT / "nope.yaml")
+
+
+class CompanyPostTests(unittest.TestCase):
+    def test_company_post_must_mention_a_query(self):
+        config = load_config(ROOT / "config.yaml")
+
+        class Post:
+            text = "Netcongestie zet een uitbreiding stil."
+            linkedin_url = "https://www.linkedin.com/feed/update/urn:li:activity:1/"
+            reactions_count = 4
+            comments_count = 1
+
+        class Other:
+            text = "Wij zoeken een office manager voor het team in Utrecht, fulltime."
+            linkedin_url = "https://www.linkedin.com/feed/update/urn:li:activity:2/"
+            reactions_count = 0
+            comments_count = 0
+
+        company = config.companies[0]
+        kept = _company_posts([Post(), Other()], company, config)
+        self.assertEqual(len(kept), 2)
+        self.assertEqual(kept[0].outlet, company.name)
+        self.assertEqual(kept[0].topic_ids, ("netcongestie",))
+        self.assertEqual(kept[1].topic_ids, ())
+
+
+class LinkedInFeedTests(unittest.TestCase):
+    def test_feed_keeps_posts_that_are_not_about_the_topic(self):
+        from fesocials.sources.linkedin_session import posts_from_feed
+
+        config = load_config(ROOT / "config.yaml")
+        rows = posts_from_feed(
+            [
+                {
+                    "text": "We zoeken een office manager voor het team in Utrecht, fulltime.",
+                    "url": "https://www.linkedin.com/feed/update/urn:li:activity:9",
+                    "author": "Studio Noord",
+                },
+                {
+                    "text": "Netcongestie zet onze uitbreiding in Brabant stil tot na de zomer.",
+                    "url": "https://www.linkedin.com/feed/update/urn:li:activity:8",
+                    "author": "Atelier Zuid",
+                },
+            ],
+            config,
+        )
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0].channel, "feed")
+        self.assertEqual(rows[0].topic_ids, ())
+        self.assertEqual(rows[1].topic_ids, ("netcongestie",))
+        self.assertEqual(rows[1].outlet, "Atelier Zuid")
+
+    def test_comments_are_kept_as_their_own_signals(self):
+        from fesocials.sources.linkedin_session import posts_from_feed
+
+        config = load_config(ROOT / "config.yaml")
+        rows = posts_from_feed(
+            [
+                {
+                    "text": "Netcongestie zet onze uitbreiding in Brabant stil tot na de zomer.",
+                    "url": "https://www.linkedin.com/feed/update/urn:li:activity:8",
+                    "author": "Atelier Zuid",
+                    "comments": [
+                        "Wij wachten al veertien maanden op een datum van de netbeheerder.",
+                    ],
+                }
+            ],
+            config,
+        )
+        self.assertEqual(len(rows), 2)
+        self.assertIn("veertien maanden", rows[0].body)
+        self.assertEqual(rows[1].channel, "reactie")
+        self.assertEqual(rows[1].topic_ids, ("netcongestie",))
+        self.assertIn("reactie=", rows[1].url)
+
+
+if __name__ == "__main__":
+    unittest.main()
