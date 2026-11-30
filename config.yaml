@@ -3,6 +3,11 @@ brief: data/brief.md
 days: 14
 request_delay_seconds: 1
 
+# De oude sjabloonposts per haak. Uit: `run` stuurt niets meer naar Slack.
+# De nieuwe postconcepten (`fesocials content ...`) hebben hier geen last van.
+slack:
+  legacy_posts: false
+
 news:
   per_query: 20
 

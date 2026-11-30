@@ -58,6 +58,8 @@ class AppConfig:
     linkedin_delay: float
     companies: tuple[Company, ...]
     topics: tuple[Topic, ...]
+    # Stuurt `run` de oude sjabloonposts naar Slack? De contentfunnel (`fesocials content`) is los hiervan.
+    slack_legacy_posts: bool = True
 
 
 def load_config(path: Path) -> AppConfig:
@@ -111,6 +113,7 @@ def load_config(path: Path) -> AppConfig:
         linkedin_delay=_float(linkedin.get("delay_seconds"), 4.0, "linkedin.delay_seconds"),
         companies=_companies(linkedin.get("companies") or []),
         topics=topics,
+        slack_legacy_posts=bool((raw.get("slack") or {}).get("legacy_posts", True)),
     )
 
 

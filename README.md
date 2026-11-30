@@ -48,6 +48,8 @@ python -m fesocials brief --days 7
 
 `fesocials slack` maakt van elke haak één post en stuurt die naar een Slack-kanaal. `run` doet dat ook, zodra de webhook er is. Zonder webhook schrijft het commando de posts naar `data/posts.md` en stopt daar.
 
+Met `slack.legacy_posts: false` in `config.yaml` (nu zo ingesteld) stuurt `run` deze sjabloonposts niet meer naar Slack. Het losse commando `fesocials slack` werkt nog wel. De postconcepten van `fesocials content` zijn hier los van.
+
 De webhook is een adres dat Slack je geeft. Plak die URL op één regel in `data/slack_webhook.txt`. Die file blijft lokaal.
 
 1. Ga naar https://api.slack.com/apps en kies Create New App, From scratch. Geef de app een naam en kies je workspace.

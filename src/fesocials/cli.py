@@ -86,7 +86,8 @@ def cmd_run(args) -> int:
         _write(config.brief_path, text)
         print(f"\nOpgeslagen in {config.database}")
         print(f"Brief: {config.brief_path}")
-        _send_posts(config, store, args.topic)
+        if config.slack_legacy_posts:
+            _send_posts(config, store, args.topic)
         worked = [item for item in reports if not item.note and not item.error]
         if any(item.error for item in reports) and not worked:
             return 1
