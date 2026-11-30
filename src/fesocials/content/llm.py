@@ -27,22 +27,25 @@ _RETRY_STATUS = {408, 429, 500, 502, 503, 504, 529}
 
 
 class AnthropicLLM:
-    def __init__(self, api_key: str, model: str, *, max_tokens: int = 3000, temperature: float = 0.7) -> None:
+    def __init__(
+        self, api_key: str, model: str, *, max_tokens: int = 3000, temperature: float | None = None
+    ) -> None:
         self._key = api_key
         self.model = model
         self._max_tokens = max_tokens
         self._temperature = temperature
 
     def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
-        body = json.dumps(
-            {
-                "model": self.model,
-                "max_tokens": max_tokens or self._max_tokens,
-                "temperature": self._temperature,
-                "system": system,
-                "messages": [{"role": "user", "content": user}],
-            }
-        ).encode("utf-8")
+        payload = {
+            "model": self.model,
+            "max_tokens": max_tokens or self._max_tokens,
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+        }
+        # Nieuwere modellen weigeren `temperature`. Alleen meesturen als het expliciet is ingesteld.
+        if self._temperature is not None:
+            payload["temperature"] = self._temperature
+        body = json.dumps(payload).encode("utf-8")
         last = ""
         for attempt in range(4):
             request = urllib.request.Request(
@@ -59,12 +62,11 @@ class AnthropicLLM:
                 with urllib.request.urlopen(request, timeout=120) as response:
                     payload = json.loads(response.read().decode("utf-8"))
             except urllib.error.HTTPError as exc:
-                # De foutmelding van de API bevat geen invoertekst, maar we loggen toch geen body.
                 last = f"HTTP {exc.code}"
                 if exc.code in _RETRY_STATUS and attempt < 3:
                     time.sleep(2 * (attempt + 1) ** 2)
                     continue
-                raise LLMError(f"LLM weigerde het verzoek ({last})") from exc
+                raise LLMError(f"LLM weigerde het verzoek ({last}{_api_reason(exc)})") from exc
             except (urllib.error.URLError, TimeoutError) as exc:
                 last = type(exc).__name__
                 if attempt < 3:
@@ -81,6 +83,18 @@ class AnthropicLLM:
                 raise LLMError("LLM gaf een leeg antwoord")
             return text
         raise LLMError(f"LLM niet bereikt ({last})")
+
+
+def _api_reason(exc: urllib.error.HTTPError) -> str:
+    """De omschrijving die de API zelf geeft (type en melding), kort. Nooit de verzonden tekst."""
+    try:
+        error = json.loads(exc.read().decode("utf-8")).get("error") or {}
+        kind = str(error.get("type") or "")
+        message = str(error.get("message") or "")
+    except Exception:
+        return ""
+    reason = ": ".join(part for part in (kind, message) if part)
+    return f", {reason[:200]}" if reason else ""
 
 
 def make_llm(root: Path, plan_llm: dict) -> LLM:
@@ -106,7 +120,7 @@ def make_llm(root: Path, plan_llm: dict) -> LLM:
         key,
         model,
         max_tokens=int(plan_llm.get("max_tokens") or 3000),
-        temperature=float(plan_llm.get("temperature") if plan_llm.get("temperature") is not None else 0.7),
+        temperature=(float(plan_llm["temperature"]) if plan_llm.get("temperature") is not None else None),
     )
 
 

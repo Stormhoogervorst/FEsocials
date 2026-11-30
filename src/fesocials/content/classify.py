@@ -124,7 +124,7 @@ def classify_pending(
         user = f"{brief}\n\nBron: {row['source']} / {row['channel'] or '-'}\n\nTekst:\n{text}"
         names = [str(row["author"] or "")]
         try:
-            analysis = parse_analysis(ask_json(llm, system, user, max_tokens=900), names)
+            analysis = parse_analysis(ask_json(llm, system, user, max_tokens=3000), names)
         except (LLMError, ValueError):
             # Niet opslaan: de volgende run probeert dit item opnieuw. Geen tekst in de melding.
             report.failed += 1
@@ -170,7 +170,7 @@ def _cluster_chunk(content, llm, system, phase, theme, existing, items) -> int:
         new = "\n".join(f"- {item.signal_id}: {item.analysis.text_anonymized}" for item in items)
         user = f"Fase: {phase}\nThema: {theme}\n\nBestaande clusters:\n{listing}\n\nNieuwe items:\n{new}"
         try:
-            data = ask_json(llm, system, user, max_tokens=2000)
+            data = ask_json(llm, system, user, max_tokens=4000)
         except LLMError:
             data = {}
         for entry in data.get("assignments") or []:

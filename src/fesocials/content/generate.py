@@ -158,7 +158,7 @@ def generate_draft(gen: Generator, selection: Selection) -> dict:
     for attempt in range(2):
         user = build_user_message(gen, selection, problems)
         try:
-            raw = ask_json(gen.llm, system, user, max_tokens=3500)
+            raw = ask_json(gen.llm, system, user, max_tokens=6000)
         except LLMError as exc:
             problems = [f"Het model gaf geen bruikbaar antwoord ({exc})."]
             continue
@@ -411,7 +411,7 @@ def llm_review(gen: Generator, selection: Selection, draft: dict, ctx: Validatio
     parts.append("Concept:")
     parts.append(json.dumps(body, ensure_ascii=False, indent=1))
     try:
-        data = ask_json(gen.llm, system, "\n".join(parts), max_tokens=900)
+        data = ask_json(gen.llm, system, "\n".join(parts), max_tokens=3000)
     except LLMError:
         return ["De review kon niet draaien. Controleer dit concept zelf."]
     if data.get("passed") is True:

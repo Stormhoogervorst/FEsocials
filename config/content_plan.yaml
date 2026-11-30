@@ -42,6 +42,6 @@ utm:
 
 llm:
   provider: anthropic        # sleutel: ANTHROPIC_API_KEY of data/anthropic_key.txt
-  model: ""                  # of zet LLM_MODEL in de omgeving
+  model: claude-haiku-5-5    # LLM_MODEL in de omgeving gaat hiervoor
   max_tokens: 3000
-  temperature: 0.7
+  # temperature: 0.7        # alleen als het model dat toestaat; haiku 5.5 weigert hem
