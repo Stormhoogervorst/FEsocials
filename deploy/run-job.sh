@@ -24,12 +24,25 @@ if [ "$CODE" != 0 ] || [ -n "$PROBLEMS" ]; then
   .venv/bin/python - "$NAME" "$CODE" "$PROBLEMS" <<'PY'
 import json, os, sys, urllib.request
 name, code, problems = sys.argv[1:4]
-url = os.environ.get("SLACK_WEBHOOK_URL_ALERT") or os.environ.get("SLACK_WEBHOOK_URL_TEST")
-if url:
-    text = f":warning: FEsocials `{name}` (exit {code})\n```{problems or 'zie data/logs/' + name + '.log'}```"
-    if "verlopen" in problems or "geblokkeerd" in problems:
-        text += "\nDe LinkedIn-sessie moet opnieuw: zie deploy/README.md, 'LinkedIn-login'."
+text = f":warning: FEsocials `{name}` (exit {code})\n```{problems or 'zie data/logs/' + name + '.log'}```"
+if "verlopen" in problems or "geblokkeerd" in problems:
+    text += "\nDe LinkedIn-sessie moet opnieuw: zie deploy/README.md, 'LinkedIn-login'."
+url = os.environ.get("SLACK_WEBHOOK_URL_ALERT")
+token, channel = os.environ.get("SLACK_BOT_TOKEN"), os.environ.get("SLACK_CHANNEL_ID")
+req = None
+if url:  # een apart meldingenkanaal gaat voor
     req = urllib.request.Request(url, json.dumps({"text": text}).encode(), {"Content-Type": "application/json"})
+elif token and channel:  # anders hetzelfde kanaal als de posts
+    req = urllib.request.Request(
+        "https://slack.com/api/chat.postMessage",
+        json.dumps({"channel": channel, "text": text}).encode(),
+        {"Content-Type": "application/json; charset=utf-8", "Authorization": f"Bearer {token}"},
+    )
+elif os.environ.get("SLACK_WEBHOOK_URL_TEST"):
+    req = urllib.request.Request(
+        os.environ["SLACK_WEBHOOK_URL_TEST"], json.dumps({"text": text}).encode(), {"Content-Type": "application/json"}
+    )
+if req:
     try:
         urllib.request.urlopen(req, timeout=20)
     except Exception as exc:

@@ -58,7 +58,7 @@ Elke maandag om 09:00 komen 3 posts in Slack, alleen tekst, elk als eigen berich
 - ❌ niet gebruikt: zet de reden in de thread
 - Na een week: de cijfers in de thread, bijvoorbeeld `1200 vertoningen, 34 likes, 5 reacties`
 
-Elke ochtend leest de server dat uit, en elke maandag maakt hij er lessen van die meegaan in de volgende concepten. Eerdere posts gaan ook mee, en een concept dat te veel op een eerdere post lijkt, wordt opnieuw geschreven. De lessen bekijk je met:
+Met bot-token en kanaal-ID post de bot de concepten (en storingsmeldingen) zelf in dat kanaal, zodat posten en lezen altijd hetzelfde kanaal zijn; de webhook is dan niet nodig. Elke ochtend leest de server de feedback uit, en elke maandag maakt hij er lessen van die meegaan in de volgende concepten. Eerdere posts gaan ook mee, en een concept dat te veel op een eerdere post lijkt, wordt opnieuw geschreven. De lessen bekijk je met:
 
 ```bash
 sudo -u fesocials /home/fesocials/fesocials/.venv/bin/python -m fesocials content lessons
@@ -66,7 +66,7 @@ sudo -u fesocials /home/fesocials/fesocials/.venv/bin/python -m fesocials conten
 
 Eenmalig instellen in je Slack-app (api.slack.com/apps, je app):
 
-1. **OAuth & Permissions**, onder Bot Token Scopes: voeg `channels:history` toe (en `groups:history` als het kanaal privé is). Klik daarna bovenaan op **Reinstall to Workspace**.
+1. **OAuth & Permissions**, onder Bot Token Scopes: voeg `chat:write` en `channels:history` toe (en `groups:history` als het kanaal privé is). Klik daarna bovenaan op **Reinstall to Workspace**.
 2. Kopieer daar de **Bot User OAuth Token** (begint met `xoxb-`) naar `SLACK_BOT_TOKEN` in `fesocials.env`.
 3. In Slack: open het kanaal, typ `/invite @` en de naam van je app.
 4. Klik in Slack op de kanaalnaam; onderaan staat de kanaal-ID (begint met `C`). Zet die in `SLACK_CHANNEL_ID`.

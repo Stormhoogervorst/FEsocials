@@ -176,6 +176,26 @@ class SlackReader:
             raise ConfigError(f"Slack {method}: {error}.{hint}")
         return data
 
+    def post(self, message: dict) -> None:
+        """Plaatst een bericht in hetzelfde kanaal dat voor feedback wordt gelezen (scope chat:write)."""
+        body = json.dumps({"channel": self.channel, **message}).encode("utf-8")
+        request = urllib.request.Request(
+            "https://slack.com/api/chat.postMessage",
+            data=body,
+            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json; charset=utf-8"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = json.loads(response.read().decode())
+        if not data.get("ok"):
+            error = data.get("error", "onbekende fout")
+            hint = ""
+            if error == "not_in_channel":
+                hint = " Nodig de app uit in het kanaal: /invite @<naam van de app>."
+            elif error == "missing_scope":
+                hint = " Geef de app de scope chat:write en installeer hem opnieuw (Reinstall to Workspace)."
+            raise ConfigError(f"Slack chat.postMessage: {error}.{hint}")
+
     def history(self, oldest: float) -> list[dict]:
         messages: list[dict] = []
         cursor = ""
