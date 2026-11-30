@@ -44,6 +44,9 @@ utm:
 
 llm:
   provider: anthropic        # sleutel: ANTHROPIC_API_KEY of data/anthropic_key.txt
-  model: claude-haiku-5-5    # LLM_MODEL in de omgeving gaat hiervoor
+  model: claude-haiku-5-5    # indelen en clusteren van signalen: veel kleine taken (LLM_MODEL gaat hiervoor)
+  writer_model: claude-sonnet-5-5  # posts schrijven, controleren en lessen maken (WRITER_MODEL gaat hiervoor)
+  writer_max_tokens: 16000   # Sonnet denkt standaard op niveau high: ruim houden, anders breekt de JSON af
+  timeout_seconds: 300
   max_tokens: 3000
   # temperature: 0.7        # alleen als het model dat toestaat; haiku 5.5 weigert hem

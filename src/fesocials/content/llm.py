@@ -28,17 +28,26 @@ _RETRY_STATUS = {408, 429, 500, 502, 503, 504, 529}
 
 class AnthropicLLM:
     def __init__(
-        self, api_key: str, model: str, *, max_tokens: int = 3000, temperature: float | None = None
+        self,
+        api_key: str,
+        model: str,
+        *,
+        max_tokens: int = 3000,
+        temperature: float | None = None,
+        timeout: float = 120,
+        min_tokens: int = 0,
     ) -> None:
         self._key = api_key
         self.model = model
         self._max_tokens = max_tokens
         self._temperature = temperature
+        self._timeout = timeout
+        self._min_tokens = min_tokens  # ondergrens: een model dat meer nadenkt, krijgt nooit minder dan dit
 
     def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
         payload = {
             "model": self.model,
-            "max_tokens": max_tokens or self._max_tokens,
+            "max_tokens": max(max_tokens or self._max_tokens, self._min_tokens),
             "system": system,
             "messages": [{"role": "user", "content": user}],
         }
@@ -59,7 +68,7 @@ class AnthropicLLM:
                 },
             )
             try:
-                with urllib.request.urlopen(request, timeout=120) as response:
+                with urllib.request.urlopen(request, timeout=self._timeout) as response:
                     payload = json.loads(response.read().decode("utf-8"))
             except urllib.error.HTTPError as exc:
                 last = f"HTTP {exc.code}"
@@ -97,8 +106,11 @@ def _api_reason(exc: urllib.error.HTTPError) -> str:
     return f", {reason[:200]}" if reason else ""
 
 
-def make_llm(root: Path, plan_llm: dict) -> LLM:
-    """Model en sleutel komen uit de omgeving of uit data/ (die staat niet in git)."""
+def make_llm(root: Path, plan_llm: dict, *, role: str = "classify") -> LLM:
+    """Model en sleutel komen uit de omgeving of uit data/ (die staat niet in git).
+
+    role "classify" is voor het indelen van signalen (veel kleine taken, goedkoop model);
+    role "writer" is voor schrijven, controleren en lessen (writer_model, valt terug op model)."""
     provider = str(plan_llm.get("provider") or "anthropic")
     if provider != "anthropic":
         raise ConfigError(f"LLM-provider '{provider}' wordt niet ondersteund. Gebruik: anthropic")
@@ -114,6 +126,12 @@ def make_llm(root: Path, plan_llm: dict) -> LLM:
             "in data/anthropic_key.txt (die file blijft lokaal)."
         )
     model = os.environ.get("LLM_MODEL", "").strip() or str(plan_llm.get("model") or "").strip()
+    min_tokens = 0
+    if role == "writer":
+        writer = os.environ.get("WRITER_MODEL", "").strip() or str(plan_llm.get("writer_model") or "").strip()
+        if writer:
+            model = writer
+            min_tokens = int(plan_llm.get("writer_max_tokens") or 0)
     if not model:
         raise ConfigError("Geen model. Zet LLM_MODEL in de omgeving of llm.model in config/content_plan.yaml.")
     return AnthropicLLM(
@@ -121,6 +139,8 @@ def make_llm(root: Path, plan_llm: dict) -> LLM:
         model,
         max_tokens=int(plan_llm.get("max_tokens") or 3000),
         temperature=(float(plan_llm["temperature"]) if plan_llm.get("temperature") is not None else None),
+        timeout=float(plan_llm.get("timeout_seconds") or 120),
+        min_tokens=min_tokens,
     )
 
 
