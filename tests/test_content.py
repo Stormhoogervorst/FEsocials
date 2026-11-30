@@ -1242,3 +1242,24 @@ class RedeliveryFeedbackTests(unittest.TestCase):
         finally:
             store.close()
             tmp.cleanup()
+
+
+class BotDeliveryTests(unittest.TestCase):
+    def test_with_a_bot_token_posts_go_to_the_same_channel_that_is_read_for_feedback(self):
+        from types import SimpleNamespace
+
+        from fesocials.content import commands
+
+        posted: list[tuple[str, dict]] = []
+
+        class Bot:
+            channel = "C0CMX5LCHNZ"
+
+            def post(self, message):
+                posted.append((self.channel, message))
+
+        config = SimpleNamespace(root=ROOT)
+        with mock.patch.object(commands, "make_reader", return_value=Bot()), mock.patch.object(commands.time, "sleep"):
+            with mock.patch.object(commands, "webhook_url", side_effect=AssertionError("webhook mag niet gebruikt worden")):
+                self.assertTrue(commands._send(config, "test", [{"text": "a"}, {"text": "b"}]))
+        self.assertEqual([c for c, _ in posted], ["C0CMX5LCHNZ", "C0CMX5LCHNZ"])

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import time
 from datetime import date, datetime
 from pathlib import Path
 
@@ -302,6 +303,16 @@ def cmd_plan(args) -> int:
 
 
 def _send(config: AppConfig, channel: str, messages: list[dict]) -> bool:
+    # Zijn bottoken en kanaal-ID ingesteld, dan post de bot in hetzelfde kanaal dat hij voor feedback leest.
+    # Zo kunnen posten en lezen nooit uit elkaar lopen. Anders: de webhook, zoals voorheen.
+    reader = make_reader(config.root)
+    if reader is not None:
+        for index, message in enumerate(messages):
+            if index:
+                time.sleep(0.4)
+            reader.post(message)
+        print(f"Slack (kanaal {reader.channel}): {len(messages)} berichten verstuurd.")
+        return True
     try:
         url = webhook_url(config.root, channel)
     except ConfigError as exc:
