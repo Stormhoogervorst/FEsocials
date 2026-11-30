@@ -1,0 +1,12 @@
+[Unit]
+Description=FEsocials: back-up van de database
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=fesocials
+EnvironmentFile=/home/fesocials/fesocials.env
+WorkingDirectory=/home/fesocials/fesocials
+ExecStart=/home/fesocials/fesocials/deploy/backup.sh
+TimeoutStartSec=3h

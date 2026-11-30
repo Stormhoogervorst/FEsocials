@@ -42,6 +42,8 @@ class ValidationContext:
     length: tuple[int, int] = (0, 100000)
     rubric: str = ""
     news_ids: set[str] = field(default_factory=set)
+    previous_hooks: list[str] = field(default_factory=list)  # hooks van eerdere posts
+    previous_texts: list[str] = field(default_factory=list)  # teksten van eerdere posts
 
     def allowed_text(self) -> str:
         parts = [self.facts.text(), *self.source_texts]
@@ -284,7 +286,10 @@ def validate_draft(draft: dict, ctx: ValidationContext) -> list[Issue]:
         if not (ctx.facts.website and url.startswith(ctx.facts.website) and "utm_source=" in url):
             issues.append(Issue("first_comment", "De link in de eerste reactie is niet de eigen website met UTM-parameters."))
 
-    # 10. lengte (richtlijn)
+    # 10. herhaling van eerdere posts
+    issues.extend(_check_repeat(draft, ctx))
+
+    # 11. lengte (richtlijn)
     low, high = ctx.length
     if ctx.format == "text" and not (low <= len(post) <= high):
         issues.append(Issue("length", f"Lengte {len(post)} tekens, richtlijn {low} tot {high}.", "warning"))
@@ -342,6 +347,35 @@ def _mid_sentence_capitals(text: str, allowed: str) -> list[str]:
                 if token.casefold() not in allowed and token not in found:
                     found.append(token)
     return found[:6]
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text.casefold())
+
+
+def _check_repeat(draft: dict, ctx: ValidationContext) -> list[Issue]:
+    issues: list[Issue] = []
+    hook = set(_words(str(draft.get("hook") or "")))
+    for previous in ctx.previous_hooks:
+        old = set(_words(previous))
+        if hook and old and len(hook & old) / len(hook | old) >= 0.6:
+            issues.append(
+                Issue("repeat", f"De hook lijkt te veel op een eerdere hook ('{previous}'). Kies een andere opening.")
+            )
+            break
+    # Vaste zinnen (de zachte actie, de rubriek) komen bewust steeds terug en tellen niet mee.
+    fixed = [SOFT_CTA, ctx.rubric] if ctx.rubric else [SOFT_CTA]
+
+    def strip(text: str) -> str:
+        for phrase in fixed:
+            text = text.replace(phrase, " ")
+        return text
+
+    if _copies_source(strip(str(draft.get("post_text") or "")), [strip(t) for t in ctx.previous_texts], size=8):
+        issues.append(
+            Issue("repeat", "Een stuk tekst komt letterlijk uit een eerdere post. Schrijf het nieuw, met een andere invalshoek.")
+        )
+    return issues
 
 
 def _copies_source(text: str, raw_texts: list[str], size: int = 7) -> bool:

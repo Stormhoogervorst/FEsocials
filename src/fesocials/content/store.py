@@ -13,6 +13,27 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime(_TIME)
 
 
+@dataclass
+class Feedback:
+    """Wat er met een concept gebeurde: status, de geplaatste tekst en de cijfers."""
+
+    slot_date: date
+    status: str = ""  # geplaatst, aangepast, afgewezen, of leeg (nog niets gezegd)
+    phase: str = ""
+    format: str = ""
+    theme: str = ""
+    hook: str = ""
+    draft_text: str = ""
+    final_text: str = ""
+    note: str = ""
+    impressions: int | None = None
+    likes: int | None = None
+    comments: int | None = None
+    reposts: int | None = None
+    clicks: int | None = None
+    slack_ts: str = ""
+
+
 @dataclass(frozen=True)
 class Analysis:
     relevant: bool
@@ -405,6 +426,95 @@ class ContentStore:
         ).fetchall()
         return Counter({row["phase"]: int(row["n"]) for row in rows})
 
+    # --- feedback en lessen ----------------------------------------------------------------
+
+    def save_feedback(self, feedback: Feedback) -> None:
+        """Legt vast wat er met een concept is gebeurd. Een tweede sync overschrijft de eerste."""
+        self.conn.execute(
+            """
+            INSERT INTO feedback (slot_date, status, phase, format, theme, hook, draft_text, final_text,
+                                  note, impressions, likes, comments, reposts, clicks, slack_ts, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(slot_date) DO UPDATE SET
+                status = excluded.status, phase = excluded.phase, format = excluded.format,
+                theme = excluded.theme, hook = excluded.hook, draft_text = excluded.draft_text,
+                final_text = excluded.final_text, note = excluded.note,
+                impressions = excluded.impressions, likes = excluded.likes, comments = excluded.comments,
+                reposts = excluded.reposts, clicks = excluded.clicks, slack_ts = excluded.slack_ts,
+                updated_at = excluded.updated_at
+            """,
+            (
+                feedback.slot_date.isoformat(),
+                feedback.status,
+                feedback.phase,
+                feedback.format,
+                feedback.theme,
+                feedback.hook,
+                feedback.draft_text,
+                feedback.final_text,
+                feedback.note,
+                feedback.impressions,
+                feedback.likes,
+                feedback.comments,
+                feedback.reposts,
+                feedback.clicks,
+                feedback.slack_ts,
+                _now(),
+            ),
+        )
+        self.conn.commit()
+
+    def feedback(self, since: date | None = None) -> list[Feedback]:
+        sql = "SELECT * FROM feedback"
+        params: list = []
+        if since:
+            sql += " WHERE slot_date >= ?"
+            params.append(since.isoformat())
+        rows = self.conn.execute(sql + " ORDER BY slot_date", params).fetchall()
+        return [
+            Feedback(
+                slot_date=date.fromisoformat(r["slot_date"]),
+                status=r["status"],
+                phase=r["phase"],
+                format=r["format"],
+                theme=r["theme"],
+                hook=r["hook"],
+                draft_text=r["draft_text"],
+                final_text=r["final_text"],
+                note=r["note"],
+                impressions=r["impressions"],
+                likes=r["likes"],
+                comments=r["comments"],
+                reposts=r["reposts"],
+                clicks=r["clicks"],
+                slack_ts=r["slack_ts"],
+            )
+            for r in rows
+        ]
+
+    def save_lessons(self, lessons: list[str], based_on: int) -> None:
+        self.conn.execute(
+            "INSERT INTO lessons (lessons, based_on, created_at) VALUES (?, ?, ?)",
+            (json.dumps(lessons, ensure_ascii=False), based_on, _now()),
+        )
+        self.conn.commit()
+
+    def latest_lessons(self) -> list[str]:
+        row = self.conn.execute("SELECT lessons FROM lessons ORDER BY id DESC LIMIT 1").fetchone()
+        return list(json.loads(row["lessons"])) if row else []
+
+    def recent_posts(self, before: date, limit: int = 30) -> list[tuple[date, str, str, str]]:
+        """Eerdere posts (datum, fase, hook, tekst), met de geplaatste tekst waar die bekend is."""
+        final = {f.slot_date: f for f in self.feedback()}
+        posts = []
+        for row in self.drafts_before(before, limit):
+            known = final.get(row.slot_date)
+            if known and known.status == "afgewezen":
+                continue
+            text = (known.final_text if known and known.final_text else "") or str(row.payload.get("post_text") or "")
+            posts.append((row.slot_date, row.phase, str(row.payload.get("hook") or ""), text))
+        return posts
+
     @staticmethod
     def _draft(row: sqlite3.Row) -> DraftRow:
         return DraftRow(
@@ -482,6 +592,30 @@ class ContentStore:
                 frequency INTEGER
             );
             CREATE INDEX IF NOT EXISTS idx_usage_item ON usage (kind, item_id);
+            CREATE TABLE IF NOT EXISTS feedback (
+                slot_date TEXT PRIMARY KEY,
+                status TEXT NOT NULL DEFAULT '',
+                phase TEXT NOT NULL DEFAULT '',
+                format TEXT NOT NULL DEFAULT '',
+                theme TEXT NOT NULL DEFAULT '',
+                hook TEXT NOT NULL DEFAULT '',
+                draft_text TEXT NOT NULL DEFAULT '',
+                final_text TEXT NOT NULL DEFAULT '',
+                note TEXT NOT NULL DEFAULT '',
+                impressions INTEGER,
+                likes INTEGER,
+                comments INTEGER,
+                reposts INTEGER,
+                clicks INTEGER,
+                slack_ts TEXT NOT NULL DEFAULT '',
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS lessons (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lessons TEXT NOT NULL,
+                based_on INTEGER NOT NULL,
+                created_at TEXT NOT NULL
+            );
             """
         )
         self.conn.commit()

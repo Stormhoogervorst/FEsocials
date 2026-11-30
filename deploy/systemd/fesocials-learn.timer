@@ -1,0 +1,10 @@
+[Unit]
+Description=FEsocials: lessen maken uit de feedback
+
+[Timer]
+OnCalendar=Mon *-*-* 08:30:00
+Persistent=true
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from fesocials.content.feedback import INSTRUCTION, MARKER
 from fesocials.content.generate import WEEKDAYS_NL, SlotResult
 from fesocials.content.store import DraftRow
 from fesocials.text import MONTHS
@@ -87,6 +88,7 @@ def day_messages(row: DraftRow) -> list[dict]:
     payload = row.payload
     head = [context_line(row), f"Bron: {row.selection.get('summary') or '-'}"]
     head.extend(flags(row))
+    head.extend(["", INSTRUCTION, f"{MARKER} {row.slot_date.isoformat()}"])
     messages = [_plain("\n".join(head)), _plain(str(payload.get("post_text") or ""))]
 
     extra: list[str] = []

@@ -7,6 +7,7 @@ from pathlib import Path
 from fesocials.config import AppConfig
 from fesocials.content.classify import classify_pending, cluster_pending
 from fesocials.content.deliver import day_messages, week_messages
+from fesocials.content.feedback import engagement, learn, make_reader, stats_lines, sync_feedback
 from fesocials.content.generate import Generator, SlotResult, plan_week
 from fesocials.content.llm import LLMError, make_llm
 from fesocials.content.planner import week_start
@@ -67,6 +68,17 @@ def register(commands) -> None:
     send.add_argument("--force", action="store_true", help="Concepten opnieuw maken")
     send.add_argument("--print", dest="print_only", action="store_true", help="Alleen tonen, niet versturen")
     send.set_defaults(func=cmd_deliver)
+
+    feedback = sub.add_parser("feedback", help="Lees de feedback (emoji en thread) op de concepten uit Slack")
+    feedback.add_argument("--days", type=int, default=60, help="Hoe ver terug in Slack (dagen)")
+    feedback.set_defaults(func=cmd_feedback)
+
+    learn = sub.add_parser("learn", help="Lees de feedback en maak er lessen van voor de volgende concepten")
+    learn.add_argument("--no-sync", action="store_true", help="Slack niet eerst uitlezen")
+    learn.set_defaults(func=cmd_learn)
+
+    lessons = sub.add_parser("lessons", help="Toon de huidige lessen en de feedback per concept")
+    lessons.set_defaults(func=cmd_lessons)
 
 
 # --- hulpjes -------------------------------------------------------------------------------
@@ -331,6 +343,75 @@ def cmd_deliver(args) -> int:
             return 1
         for day in marked:
             content.mark_delivered(day, args.kind)
+        return 0
+    finally:
+        store.close()
+
+
+def _sync(config: AppConfig, content: ContentStore, days: int = 60) -> bool:
+    reader = make_reader(config.root)
+    if reader is None:
+        print(
+            "Geen Slack-bottoken of kanaal-ID: feedback wordt niet gelezen. "
+            "Zet SLACK_BOT_TOKEN en SLACK_CHANNEL_ID (of data/slack_bot_token.txt en data/slack_channel_id.txt)."
+        )
+        return False
+    report = sync_feedback(content, reader, days=days)
+    statuses = ", ".join(f"{n} {status}" for status, n in sorted(report.statuses.items())) or "nog geen"
+    print(f"Slack: {report.concepts} concepten gevonden, {report.with_feedback} met feedback ({statuses}).")
+    return True
+
+
+@_guard
+def cmd_feedback(args) -> int:
+    config = _config(args)
+    store, content = _open(config)
+    try:
+        _sync(config, content, args.days)
+        return 0
+    finally:
+        store.close()
+
+
+@_guard
+def cmd_learn(args) -> int:
+    config = _config(args)
+    store, content = _open(config)
+    try:
+        if not args.no_sync:
+            _sync(config, content)
+        gen = _generator(config, content)
+        lessons = learn(content, gen.llm, gen.prompt("learn"), today=_today())
+        if not lessons:
+            print("Te weinig feedback om iets te leren (minstens 3 concepten met een emoji of cijfers). Niets veranderd.")
+            return 0
+        print("Nieuwe lessen voor de volgende concepten:")
+        for lesson in lessons:
+            print(f"- {lesson}")
+        return 0
+    finally:
+        store.close()
+
+
+@_guard
+def cmd_lessons(args) -> int:
+    config = _config(args)
+    store, content = _open(config)
+    try:
+        lessons = content.latest_lessons()
+        print("Huidige lessen:" if lessons else "Nog geen lessen.")
+        for lesson in lessons:
+            print(f"- {lesson}")
+        items = content.feedback()
+        if items:
+            print("\nFeedback:")
+            for line in stats_lines(items):
+                print(f"  {line}")
+            print()
+            for item in items:
+                score = engagement(item)
+                extra = f", {item.impressions} vertoningen, {score} per 1000" if item.impressions else ""
+                print(f"  {item.slot_date} {item.phase:<8} {item.status or '-':<10}{extra}  {clip(item.hook, 70)}")
         return 0
     finally:
         store.close()

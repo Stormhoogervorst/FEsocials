@@ -1,0 +1,12 @@
+[Unit]
+Description=FEsocials: weekoverzicht postconcepten naar Slack
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=fesocials
+EnvironmentFile=/home/fesocials/fesocials.env
+WorkingDirectory=/home/fesocials/fesocials
+ExecStart=/bin/bash -c 'exec /home/fesocials/fesocials/deploy/run-job.sh content-week content deliver --kind week --channel ${FESOCIALS_CHANNEL}'
+TimeoutStartSec=3h
