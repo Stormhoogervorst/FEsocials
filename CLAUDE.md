@@ -1,0 +1,35 @@
+# FEsocials – overdracht
+
+Python-pakket `fesocials` (src-layout) voor Friday Energy: scrapet signalen (LinkedIn, Reddit, nieuws) en maakt daar LinkedIn-postconcepten van volgens een Discover/Trust/Buy-funnel. Er wordt nooit automatisch gepost; concepten gaan naar Slack.
+
+## Opzetten op een nieuwe machine
+
+```
+python3 -m venv .venv && .venv/bin/pip install -e .
+.venv/bin/playwright install chromium
+```
+
+Niet in git (map `data/`, staat in `.gitignore`), dus zelf aanmaken:
+
+- `data/anthropic_key.txt`: Anthropic API-sleutel (of env `ANTHROPIC_API_KEY`). Model staat in `config/content_plan.yaml` (`claude-haiku-5-5`, geen `temperature` meegeven: wordt geweigerd).
+- `data/slack_webhook_test.txt` (en later de live-webhook): Slack incoming webhook.
+- LinkedIn-sessie: `fesocials` login-commando (zie README); de database `data/signals.db` wordt opnieuw opgebouwd door de scrapers.
+
+Tests: `.venv/bin/python -m unittest discover -s tests` (64 tests, LLM is gemockt).
+
+## Onderdelen
+
+- Scrapers: `src/fesocials/sources/` (LinkedIn via Playwright met opgeslagen sessie, Reddit via Arctic Shift). Dagelijkse job: `schedule/nl.fesocials.daily.plist` (launchd, macOS).
+- Contentsysteem: `src/fesocials/content/` (classify → cluster → planner → generate → validators + LLM-review → deliver). CLI: `fesocials content add | news add/list | refresh | clusters | plan [--dry-run] | deliver`.
+- Configuratie: `config/friday_facts.yaml`, `config/friday_cases.yaml`, `config/content_plan.yaml`. Prompts (Nederlands): `prompts/*.md`.
+- `slack.legacy_posts: false` in `config.yaml` zet de oude sjabloonposts uit.
+
+## Bekend en openstaand
+
+- Haiku 5.5 gebruikt tokens voor interne redenering: houd `max_tokens` ruim (classify 3000, cluster 4000, concept 6000), anders breekt de JSON af.
+- Input is nu vooral organisatieposts; Trust/Buy-clusters zijn bijna leeg. Voeg salesgespreksinput toe met `fesocials content add`.
+- `config/friday_cases.yaml` heeft alleen naam + systeem; zonder situatie/resultaat blijven Buy-concepten vol `[INVULLEN]`.
+- Een `content refresh` van 100 items duurt 5–7 minuten; draai in de voorgrond.
+- Content-launchd-jobs (`schedule/nl.fesocials.content-*.plist`) zijn niet geïnstalleerd en staan op `--channel test`.
+- Stap 6 uit de spec (feedback/metrics op gepubliceerde posts) is niet gebouwd.
+- Regels uit de spec: geen sleutels of persoonsgegevens in repo of logs, geen nieuwe LinkedIn-scraping, geen automatisch posten.
