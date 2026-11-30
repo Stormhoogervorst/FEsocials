@@ -17,26 +17,20 @@ HEADER = (
 )
 
 
-def toc_titles(text: str) -> list[str]:
-    """De titels uit de inhoudsopgave ("## Inhoud", genummerde regels)."""
-    match = re.search(r"^## Inhoud\s*\n(.*?)(?:\n#|\Z)", text, re.S | re.M)
-    if not match:
-        return []
-    return [m.group(1).strip() for m in re.finditer(r"^\s*\d+\.\s+(.+)$", match.group(1), re.M)]
+_HEADING = re.compile(r"^# (\d+)\.\s+(.+?)\s*$", re.M)
 
 
 def sections(text: str) -> dict[str, str]:
-    """Splitst de bundel op de hoofdstukken uit de inhoudsopgave. Kopjes binnen een hoofdstuk die ook
-    met een nummer beginnen (zoals in de Klanttaalgids), splitsen niet."""
-    titles = toc_titles(text)
-    if not titles:
-        return {}
+    """Splitst de bundel in hoofdstukken: kopjes "# N. titel" waarvan N doorloopt (1, 2, 3, ...).
+
+    Subkopjes binnen een hoofdstuk die opnieuw bij 1 beginnen (zoals in de Klanttaalgids) passen niet in
+    die reeks en splitsen dus niet. Zo hangt het niet af van hoe de inhoudsopgave is opgemaakt."""
     starts: list[tuple[int, str]] = []
-    for title in titles:
-        match = re.search(rf"^# \d+\.\s+{re.escape(title)}\s*$", text, re.M)
-        if match:
-            starts.append((match.start(), title))
-    starts.sort()
+    expected = 1
+    for match in _HEADING.finditer(text):
+        if int(match.group(1)) == expected:
+            starts.append((match.start(), match.group(2).strip()))
+            expected += 1
     out: dict[str, str] = {}
     for index, (start, title) in enumerate(starts):
         end = starts[index + 1][0] if index + 1 < len(starts) else len(text)
@@ -44,13 +38,16 @@ def sections(text: str) -> dict[str, str]:
     return out
 
 
-def load_knowledge(root: Path, config: dict) -> str:
+def load_knowledge(root: Path, config: dict, warn=print) -> str:
     path = root / str(config.get("path") or "data/kennisbundel.md")
     wanted = [str(s) for s in config.get("sections") or []]
     if not path.exists() or not wanted:
         return ""
-    found = sections(path.read_text(encoding="utf-8"))
+    found = sections(path.read_text(encoding="utf-8").replace("\r\n", "\n"))
+    present = [title for title in wanted if title in found]
     missing = [title for title in wanted if title not in found]
     if missing:
-        raise ValueError("Deze secties staan niet in de kennisbundel: " + "; ".join(missing))
-    return HEADER + "\n\n".join(found[title] for title in wanted)
+        warn(f"Let op: deze secties staan niet in de kennisbundel en gaan niet mee: {'; '.join(missing)}")
+    if not present:
+        raise ValueError("Geen enkele gevraagde sectie gevonden in de kennisbundel. Is het de goede versie?")
+    return HEADER + "\n\n".join(found[title] for title in present)

@@ -1172,8 +1172,15 @@ Geheim bedrag.
             self.assertIn("Geen gedachtestreepjes.", text)
             self.assertIn("Klanttaal.", text)  # het subkopje "# 1. Waarom dit document" splitst niet
             self.assertNotIn("Geheim bedrag", text)
+            warnings: list[str] = []
+            partial = load_knowledge(root, {**config, "sections": ["Niveau 3 · Stemcharter", "Niveau 9 · Bestaat niet"]}, warnings.append)
+            self.assertIn("Geen gedachtestreepjes.", partial)  # wat er is, gaat mee
+            self.assertIn("Niveau 9 · Bestaat niet", warnings[0])  # wat ontbreekt, wordt gemeld
             with self.assertRaises(ValueError):
                 load_knowledge(root, {**config, "sections": ["Niveau 9 · Bestaat niet"]})
+            # Een inhoudsopgave in een andere opmaak maakt niet uit.
+            (root / "data" / "kennisbundel.md").write_text(self.BUNDLE.replace("## Inhoud", "**Inhoudsopgave**").replace("\n1. Niveau", "\n- Niveau"), encoding="utf-8")
+            self.assertIn("Klanttaal.", load_knowledge(root, config))
             self.assertEqual(load_knowledge(Path(tmp) / "leeg", config), "")  # geen bundel: gewoon zonder
 
     def test_the_knowledge_goes_along_as_context_when_writing_and_reviewing(self):
