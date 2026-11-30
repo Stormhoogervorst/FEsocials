@@ -113,7 +113,14 @@ def posts_messages(results: list[SlotResult]) -> list[dict]:
         problems = "; ".join(r.selection.problem for r in results if r.selection.problem) or "geen bronnen"
         return [_plain(f"Deze week geen posts: {problems}")]
     first = rows[0].slot_date
-    messages = [_plain(POSTS_INTRO.format(count=len(rows), start=f"{first.day} {MONTHS[first.month - 1]}"))]
+    intro = POSTS_INTRO.format(count=len(rows), start=f"{first.day} {MONTHS[first.month - 1]}")
+    missing = [r for r in results if not r.draft]
+    for result in missing:
+        intro += (
+            f"\nDe post voor {_day(result.slot.date, result.slot.weekday)} ontbreekt: "
+            f"{result.selection.problem or 'geen bron'}."
+        )
+    messages = [_plain(intro)]
     for index, row in enumerate(rows, start=1):
         head = f"Post {index} van {len(rows)} · plaatsen op {_day(row.slot_date, _weekday_key(row))} · {MARKER} {row.slot_date.isoformat()}"
         warning = _warning(row)

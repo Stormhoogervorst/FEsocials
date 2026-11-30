@@ -117,15 +117,20 @@ class Planner:
         self.plan = plan
         self.facts = facts
         self.content = content
+        self.exclude: set[str] = set()  # bronnen die voor dit slot al geprobeerd en afgekeurd zijn
 
     # --- hoofdingang -----------------------------------------------------------------------
 
-    def select(self, slot: SlotPlan) -> Selection:
+    def select(self, slot: SlotPlan, phase: str | None = None) -> Selection:
+        """Kiest fase, bron en format voor een slot. phase forceert een andere fase dan het slot heeft;
+        bronnen in self.exclude (zoals "cluster:c0003" of "case:stamhuis") worden overgeslagen."""
         prior = self._prior(slot.date)
-        phase = slot.phase
         notes: list[str] = []
         buy: BuyItem | None = None
-        fallback = False
+        fallback = bool(phase and phase != slot.phase)
+        if fallback:
+            notes.append(f"Geen goedgekeurde {slot.phase}-post gelukt: uitgeweken naar {phase}.")
+        phase = phase or slot.phase
         if phase == "buy":
             buy = self.pick_buy(slot.date, prior)
             if buy is None:
@@ -189,7 +194,8 @@ class Planner:
         pool = set(self.plan.buy_pool)
         if "product_news" in pool:
             for item in self.content.news(unused_only=True):
-                return BuyItem("news", str(item.id), _clip(item.what))
+                if f"news:{item.id}" not in self.exclude:
+                    return BuyItem("news", str(item.id), _clip(item.what))
         previous_kind = (prior.selection.get("buy") or {}).get("kind") if prior else None
 
         cases: list[BuyItem] = []
@@ -197,14 +203,14 @@ class Planner:
             ranked = sorted(self.facts.cases, key=lambda case: -case.filled)
             for case in ranked:
                 seen = _weeks_since(self.content.last_usage("case", case.id, "buy"), on)
-                if seen is None or seen >= weeks:
+                if (seen is None or seen >= weeks) and f"case:{case.id}" not in self.exclude:
                     cases.append(BuyItem("case", case.id, case.name))
         offers: list[BuyItem] = []
         if "offers" in pool:
             ranked_offers = sorted(self.facts.offers, key=lambda offer: not offer.description)
             for offer in ranked_offers:
                 seen = _weeks_since(self.content.last_usage("offer", offer.id, "buy"), on)
-                if seen is None or seen >= weeks:
+                if (seen is None or seen >= weeks) and f"offer:{offer.id}" not in self.exclude:
                     offers.append(BuyItem("offer", offer.id, offer.name))
         # Wissel af tussen cases en aanbod, zodat de vrijdag niet steeds hetzelfde laat zien.
         ordered = (offers + cases) if previous_kind == "case" else (cases + offers)
@@ -228,7 +234,8 @@ class Planner:
         candidates = [
             cluster
             for cluster in self.content.clusters(phase)
-            if cluster_eligible(cluster, self.content.last_usage("cluster", cluster.id), on, self.plan.rotation)
+            if f"cluster:{cluster.id}" not in self.exclude
+            and cluster_eligible(cluster, self.content.last_usage("cluster", cluster.id), on, self.plan.rotation)
         ]
         candidates.sort(key=lambda c: (-self._score(c, on), -c.frequency, c.id))
         if not candidates:

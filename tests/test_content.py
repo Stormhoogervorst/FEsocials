@@ -561,12 +561,34 @@ def raw_for(phase):
         }
     return {
         "hook": "Wachten op je aansluiting kost je tijd.",
-        "post_text": "Friday Update: wachten op je aansluiting kost je tijd.\n\nBij [INVULLEN: klant uit de case] ging het zo. Wij leverden [INVULLEN: wat Friday leverde].\n\nDoe de battery control scan.",
+        "post_text": "Friday Update: wachten op je aansluiting kost je tijd.\n\nBij een klant met een volle aansluiting ging het zo: de batterij vangt de pieken op.\n\nDoe de battery control scan.",
         "cta": "battery control scan",
         "first_comment": "Scan aanvragen: {LINK}",
         "suggested_replies": ["a", "b", "c"],
         "facts_used": [],
     }
+
+
+VARIANTS = [
+    ("Je planning schuift omdat het net vol zit.", "Een uitbreiding staat klaar, de aansluiting niet."),
+    ("Een volle aansluiting remt je groei af.", "Meer machines betekent meer piekvraag op hetzelfde moment."),
+    ("Wachten op capaciteit kost meer dan geduld.", "Elke maand uitstel schuift een investering op."),
+    ("Laden lukt niet als alles tegelijk moet.", "Een wagenpark vraagt zijn vermogen vooral aan het eind van de dag."),
+    ("Zonnestroom die je niet kwijt kunt, levert niets op.", "Middagpieken vallen samen met lage prijzen."),
+    ("Een batterij vraagt om een duidelijk doel.", "Zonder doel stuurt hij op het verkeerde moment."),
+]
+
+
+def varied(phase: str, n: int) -> dict:
+    """Het zoveelste concept van een fase: een andere hook en tekst, zodat het niet als herhaling geldt."""
+    raw = raw_for(phase)
+    if n == 0 or phase == "buy":
+        return raw
+    hook, body = VARIANTS[(n - 1) % len(VARIANTS)]
+    ending = SOFT_CTA if phase == "trust" else "Waar loop jij tegenaan?"
+    raw["hook"] = hook
+    raw["post_text"] = f"{hook}\n\n{body}\n\n{ending}"
+    return raw
 
 
 def phase_of(system: str) -> str:
@@ -588,8 +610,15 @@ class GenerationTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def llm(self, draft_handler=None):
+        counts: dict[str, int] = {}
+
+        def default(phase, user):
+            n = counts.get(phase, 0)
+            counts[phase] = n + 1
+            return varied(phase, n // 3)  # tot 3 pogingen per concept tellen als hetzelfde concept
+
         def draft(user, system_phase):
-            return (draft_handler or (lambda phase, user: raw_for(phase)))(system_phase, user)
+            return (draft_handler or default)(system_phase, user)
 
         class Router(FakeLLM):
             def complete(inner, system, user, *, max_tokens=None):
@@ -619,7 +648,7 @@ class GenerationTests(unittest.TestCase):
         self.assertTrue(discover.payload["source_cluster_ids"])
         self.assertTrue(trust.payload["source_cluster_ids"])
         self.assertIsNone(discover.payload["first_comment"])  # geen link en geen eerste reactie
-        self.assertEqual(buy.payload["placeholders"][0], "[INVULLEN: klant uit de case]")
+        self.assertEqual(buy.payload["placeholders"], [])
         self.assertTrue(buy.payload["post_text"].startswith("Friday Update"))
         self.assertTrue(any(f.startswith("case.") for f in buy.payload["facts_used"]))
 
@@ -657,7 +686,37 @@ class GenerationTests(unittest.TestCase):
         self.assertIn("De vorige versie werd afgekeurd", retry_prompt)
         self.assertIn("37", retry_prompt)
 
-    def test_a_draft_that_keeps_failing_is_delivered_flagged_not_hidden(self):
+    def test_a_draft_that_keeps_failing_is_never_delivered_and_the_next_source_is_tried(self):
+        seed_cluster(self.store, self.content, phase="trust", theme="proces", label="uitbetaling", n=2, evidence=True, segment="industrie")
+
+        def handler(phase, user):
+            raw = raw_for(phase)
+            if phase == "trust" and "prijzen vallen tegen" in user:
+                raw["post_text"] = raw["post_text"].replace("geen garantie", "geen garantie, het scheelt 37 procent")
+            return raw
+
+        results = plan_week(self.generator(self.llm(handler)), d("2026-12-01"))
+        thursday = results[1].draft
+        self.assertTrue(thursday.payload["review"]["passed"])
+        self.assertNotIn("37", thursday.payload["post_text"])  # de afgekeurde kandidaat komt nergens terecht
+        self.assertIn("uitbetaling", thursday.selection["summary"])
+
+    def test_a_post_that_still_needs_filling_in_is_not_delivered(self):
+        def handler(phase, user):
+            raw = raw_for(phase)
+            if phase == "buy" and "stamhuis" in user.split("Buy-bron:")[-1][:80].lower():
+                raw["post_text"] = raw["post_text"].replace("een klant met een volle aansluiting", "[INVULLEN: klant uit de case]")
+            return raw
+
+        results = plan_week(self.generator(self.llm(handler)), d("2026-12-01"))
+        friday = results[2].draft
+        self.assertIsNotNone(friday)
+        self.assertEqual(friday.payload["placeholders"], [])
+        self.assertNotIn("INVULLEN", friday.payload["post_text"])
+
+    def test_when_no_candidate_passes_the_slot_stays_empty_and_slack_says_so(self):
+        from fesocials.content.deliver import posts_messages
+
         def handler(phase, user):
             raw = raw_for(phase)
             if phase == "trust":
@@ -665,12 +724,11 @@ class GenerationTests(unittest.TestCase):
             return raw
 
         results = plan_week(self.generator(self.llm(handler)), d("2026-12-01"))
-        row = results[1].draft
-        self.assertFalse(row.payload["review"]["passed"])
-        self.assertTrue(any("37" in issue for issue in row.payload["review"]["issues"]))
-        text = "\n".join(m["text"] for m in day_messages(row))
-        self.assertIn("REVIEW NIET GEHAALD", text)
-        self.assertIn("37", text)
+        self.assertIsNone(results[1].draft)
+        self.assertIn("geen goedgekeurde post", results[1].selection.problem)
+        text = "\n".join(m["text"] for m in posts_messages(results))
+        self.assertNotIn("37", text)
+        self.assertIn("ontbreekt", text)
 
     def test_the_llm_review_can_fail_a_draft_that_passes_the_validators(self):
         class Strict(FakeLLM):
@@ -679,9 +737,9 @@ class GenerationTests(unittest.TestCase):
                     return json.dumps({"passed": False, "issues": ["8. Klinkt als een brochure."]})
                 return json.dumps(raw_for(phase_of(system)))
 
-        row = plan_week(self.generator(Strict([])), d("2026-12-01"))[0].draft
-        self.assertFalse(row.payload["review"]["passed"])
-        self.assertIn("8. Klinkt als een brochure.", row.payload["review"]["issues"])
+        results = plan_week(self.generator(Strict([])), d("2026-12-01"))
+        self.assertIsNone(results[0].draft)  # afgekeurd door de review: niet geleverd
+        self.assertIn("geen goedgekeurde post", results[0].selection.problem)
 
     def test_empty_buy_pool_falls_back_and_reports_it(self):
         seed_cluster(self.store, self.content, phase="trust", theme="proces", label="uitbetaling", n=2, evidence=True, segment="industrie")
@@ -705,7 +763,7 @@ class GenerationTests(unittest.TestCase):
     def test_week_overview_lists_each_slot_with_source_and_hook(self):
         results = plan_week(self.generator(self.llm()), d("2026-12-01"))
         text = week_messages(results)[0]["text"]
-        for fragment in ("dinsdag 1 dec", "donderdag 3 dec", "vrijdag 4 dec", "Hook:", "Bron:", "INVULLEN"):
+        for fragment in ("dinsdag 1 dec", "donderdag 3 dec", "vrijdag 4 dec", "Hook:", "Bron:"):
             self.assertIn(fragment, text)
 
     def test_a_slot_without_a_free_cluster_is_reported_and_nothing_is_invented(self):
@@ -715,7 +773,7 @@ class GenerationTests(unittest.TestCase):
         results = plan_week(only_discover, d("2026-12-01"))
         trust = results[1]
         self.assertIsNone(trust.draft)
-        self.assertIn("geen vrij trust-cluster", trust.selection.problem)
+        self.assertIn("geen vrij", trust.selection.problem)  # ook uitwijken naar discover lukt niet: dat cluster is dinsdag gebruikt
         self.assertIn("Geen concept", week_messages(results)[0]["text"])
 
 
@@ -931,7 +989,6 @@ class WeeklyPostsTests(unittest.TestCase):
                 self.assertTrue(head.startswith(f"Post {index + 1} van 3"))
                 self.assertIn(f"Concept-ID: {row.slot_date.isoformat()}", head)
                 self.assertEqual(body, row.payload["post_text"])
-            self.assertIn("Vul eerst in", messages[5]["text"])  # de Buy-post heeft nog een placeholder
             self.assertNotIn("REVIEW", "".join(m["text"] for m in messages))
 
             # Feedback op de kopregel of op de tekst komt bij het goede concept terecht.

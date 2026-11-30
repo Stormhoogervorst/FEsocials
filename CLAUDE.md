@@ -15,7 +15,7 @@ Niet in git (map `data/`, staat in `.gitignore`), dus zelf aanmaken:
 - `data/slack_webhook_test.txt` (en later de live-webhook): Slack incoming webhook.
 - LinkedIn-sessie: `fesocials` login-commando (zie README); de database `data/signals.db` wordt opnieuw opgebouwd door de scrapers.
 
-Tests: `.venv/bin/python -m unittest discover -s tests` (81 tests, LLM en Slack zijn gemockt).
+Tests: `.venv/bin/python -m unittest discover -s tests` (83 tests, LLM en Slack zijn gemockt).
 
 ## Onderdelen
 
@@ -32,6 +32,6 @@ Tests: `.venv/bin/python -m unittest discover -s tests` (81 tests, LLM en Slack 
 - Een `content refresh` van 100 items duurt 5–7 minuten; draai in de voorgrond.
 - Content-launchd-jobs (`schedule/nl.fesocials.content-*.plist`) zijn niet geïnstalleerd en staan op `--channel test`.
 - Stap 6 (feedback en leren): `content feedback` leest emoji (✅/✏️/❌) en thread-antwoorden (definitieve tekst, reden, cijfers) onder de concepten via een Slack-bottoken (`SLACK_BOT_TOKEN`, `SLACK_CHANNEL_ID`); koppeling via de regel `Concept-ID:` in de kopregel. `content learn` maakt daar wekelijks lessen van (`prompts/learn.md`, minstens 3 concepten met feedback). Lessen en de laatste 30 posts gaan mee in elke conceptprompt; validator `repeat` keurt een te gelijkende hook of letterlijk hergebruikte passage af. LinkedIn-statistieken worden niet gescrapet: cijfers komen handmatig in de Slack-thread.
-- Levering: `content deliver --kind week` stuurt op maandag 09:00 de 3 posts van de week naar Slack (`posts_messages`: per post een kopregel met `Concept-ID` en de tekst als eigen bericht). Alleen tekstposts (`formats` in `content_plan.yaml`), geen link, eerste reactie of voorbereide antwoorden; tot 3 pogingen per concept. De dagelevering (`content-day`) staat uit.
+- Levering: `content deliver --kind week` stuurt op maandag 09:00 de 3 posts van de week naar Slack (`posts_messages`: per post een kopregel met `Concept-ID` en de tekst als eigen bericht). Alleen tekstposts (`formats` in `content_plan.yaml`), geen link, eerste reactie of voorbereide antwoorden. Alleen goedgekeurde posts worden geleverd: per concept tot 3 pogingen, daarna de volgende bron en zo nodig een andere fase (`_approved_draft`, max. 6 bronnen per slot); een post met `[INVULLEN]` telt als afgekeurd. Lukt het niet, dan meldt Slack welke post ontbreekt. De dagelevering (`content-day`) staat uit.
 - Draait op een DigitalOcean-server (ams3) via `deploy/` (systemd-timers, zie `deploy/README.md`).
 - Regels uit de spec: geen sleutels of persoonsgegevens in repo of logs, geen nieuwe LinkedIn-scraping, geen automatisch posten.
