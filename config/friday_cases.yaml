@@ -1,0 +1,60 @@
+# Alle cases die in posts gebruikt mogen worden. Wat hier niet staat, wordt nooit verzonnen:
+# ontbrekende details worden [INVULLEN: ...]-placeholders in het concept.
+# Vul sector, situation, results, quote en learnings aan. Alleen wat hier staat is een feit.
+cases:
+  - id: stamhuis
+    name: "Stamhuis (Utrecht)"
+    sector: ""          # invullen
+    system: "3,5 MWh, uitgebreid van 2024 tot 2026"
+    situation: ""       # uitgangssituatie, invullen
+    results: []         # cijfers en uitkomsten, invullen
+    quote: ""           # optioneel
+    learnings: ""       # optioneel, vooral voor Trust-casussen
+  - id: hacquebord
+    name: "Hacquebord Staal & Buizen (Drachten)"
+    sector: ""
+    system: "1,3 MW / 3 MWh"
+    situation: ""
+    results: []
+    quote: ""
+    learnings: ""
+  - id: hoogwoud
+    name: "Tuinbouwbedrijf Hoogwoud"
+    sector: ""
+    system: "600 kW / 1.396 kWh"
+    situation: ""
+    results: []
+    quote: ""
+    learnings: ""
+  - id: ajuin
+    name: "Ajuin B.V."
+    sector: ""
+    system: "300 kW / 696 kWh"
+    situation: ""
+    results: []
+    quote: ""
+    learnings: ""
+  - id: espel
+    name: "Windmolenbatterij Espel"
+    sector: ""
+    system: "300 kW / 696 kWh"
+    situation: ""
+    results: []
+    quote: ""
+    learnings: ""
+  - id: deelen
+    name: "Kaasboerderij De Deelen"
+    sector: ""
+    system: "500 kW / 1.160 kWh"
+    situation: ""
+    results: []
+    quote: ""
+    learnings: ""
+  - id: trusteel
+    name: "TruSteel Group (Emmeloord)"
+    sector: ""
+    system: "300 kW / 696 kWh, met partner TruSteel Energy, gestart in 2026"
+    situation: ""
+    results: []
+    quote: ""
+    learnings: ""

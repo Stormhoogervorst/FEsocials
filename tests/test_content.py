@@ -1,0 +1,755 @@
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from dataclasses import replace
+from datetime import date, timedelta
+from pathlib import Path
+from unittest import mock
+
+from fesocials.content.classify import classify_pending, cluster_pending, prescrub, postscrub
+from fesocials.content.deliver import day_messages, week_messages
+from fesocials.content.generate import Generator, plan_week
+from fesocials.content.llm import LLMError, make_llm, parse_json
+from fesocials.content.planner import (
+    Planner,
+    cluster_eligible,
+    cycle_week,
+    slots_for_week,
+    week_start,
+)
+from fesocials.content.schema import validate_schema
+from fesocials.content.settings import load_content
+from fesocials.content.store import Analysis, ContentStore, NewsItem
+from fesocials.content.validators import (
+    SOFT_CTA,
+    ValidationContext,
+    blocking,
+    validate_draft,
+)
+from fesocials.errors import ConfigError
+from fesocials.models import Signal
+from fesocials.store import Store
+
+ROOT = Path(__file__).resolve().parents[1]
+SETTINGS = load_content(ROOT)
+PLAN = SETTINGS.plan
+FACTS = SETTINGS.facts
+
+
+def d(value: str) -> date:
+    return date.fromisoformat(value)
+
+
+class FakeLLM:
+    """Antwoordt per prompt. Geen netwerk."""
+
+    def __init__(self, handlers):
+        self.handlers = handlers
+        self.calls: list[tuple[str, str]] = []
+
+    def complete(self, system: str, user: str, *, max_tokens=None) -> str:
+        self.calls.append((system, user))
+        for marker, handler in self.handlers:
+            if marker in system:
+                result = handler(user)
+                return result if isinstance(result, str) else json.dumps(result)
+        raise AssertionError("onverwachte prompt: " + system[:60])
+
+
+def make_env():
+    tmp = tempfile.TemporaryDirectory()
+    store = Store(Path(tmp.name) / "signals.db")
+    return tmp, store, ContentStore(store.conn)
+
+
+def seed_cluster(store, content, *, phase, theme, label, n=3, pain=2, evidence=False, segment="landbouw", source="reddit"):
+    """Maakt een cluster met n items, zonder LLM."""
+    cluster_id = content.create_cluster(phase, theme, label)
+    for index in range(n):
+        signal = Signal(
+            source=source if index % 2 == 0 else "linkedin",
+            topic_ids=(),
+            title=f"{label} {index}",
+            body=f"Een geparafraseerde uitspraak over {label} nummer {index}.",
+            url=f"https://example.test/{cluster_id}/{index}",
+            author="Pietje Bel",
+        )
+        store.ingest([signal])
+        row = store.conn.execute("SELECT id FROM signals WHERE url = ?", (signal.url,)).fetchone()
+        content.save_analysis(
+            int(row["id"]),
+            Analysis(True, signal.body, segment, "eigenaar", phase, theme, "zorg", pain, evidence, (f"{label} phrase",)),
+        )
+        content.assign(int(row["id"]), cluster_id)
+    return cluster_id
+
+
+class CycleTests(unittest.TestCase):
+    def test_cycle_week_counts_from_start_date(self):
+        self.assertEqual(cycle_week(PLAN, d("2026-12-01")), 1)
+        self.assertEqual(cycle_week(PLAN, d("2026-12-04")), 1)
+        self.assertEqual(cycle_week(PLAN, d("2026-12-08")), 2)
+        self.assertEqual(cycle_week(PLAN, d("2026-12-15")), 3)
+        self.assertEqual(cycle_week(PLAN, d("2026-12-22")), 4)
+        self.assertEqual(cycle_week(PLAN, d("2026-12-29")), 1)
+        self.assertEqual(cycle_week(PLAN, d("2026-11-24")), 4)
+
+    def test_week_start_is_the_tuesday_and_monday_looks_ahead(self):
+        self.assertEqual(week_start(d("2026-12-01")), d("2026-12-01"))
+        self.assertEqual(week_start(d("2026-12-04")), d("2026-12-01"))
+        self.assertEqual(week_start(d("2026-12-06")), d("2026-12-01"))
+        self.assertEqual(week_start(d("2026-12-07")), d("2026-12-08"))  # maandag: overzicht voor de week erna
+
+    def test_slots_map_to_phases_per_cycle_week(self):
+        week1 = slots_for_week(PLAN, d("2026-12-01"))
+        self.assertEqual([(s.weekday, s.phase) for s in week1], [("tue", "discover"), ("thu", "trust"), ("fri", "buy")])
+        self.assertEqual([s.date for s in week1], [d("2026-12-01"), d("2026-12-03"), d("2026-12-04")])
+        week3 = slots_for_week(PLAN, d("2026-12-15"))
+        self.assertEqual([s.phase for s in week3], ["discover", "trust", "discover"])  # vrijdag volgt het patroon
+
+    def test_a_cycle_has_the_target_mix(self):
+        phases = []
+        for week in range(4):
+            phases += [s.phase for s in slots_for_week(PLAN, d("2026-12-01") + timedelta(days=7 * week))]
+        self.assertEqual(
+            {p: phases.count(p) for p in ("discover", "trust", "buy")},
+            {"discover": 5, "trust": 4, "buy": 3},
+        )
+
+    def test_two_per_week_turns_thursday_into_buy_in_week_four(self):
+        two = replace(PLAN, posts_per_week=2)
+        week2 = slots_for_week(two, d("2026-12-08"))
+        self.assertEqual([(s.weekday, s.phase) for s in week2], [("tue", "discover"), ("thu", "trust")])
+        week4 = slots_for_week(two, d("2026-12-22"))
+        self.assertEqual([(s.weekday, s.phase) for s in week4], [("tue", "discover"), ("thu", "buy")])
+
+
+class PlannerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp, self.store, self.content = make_env()
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def friday(self):
+        return slots_for_week(PLAN, d("2026-12-01"))[2]
+
+    def test_buy_slot_uses_news_first_then_cases_and_offers(self):
+        news_id = self.content.add_news("Flex stuurt nu ook op onbalans", "landbouw", "lagere kosten", "", "gesprek aanvragen")
+        planner = Planner(PLAN, FACTS, self.content)
+        first = planner.select(self.friday())
+        self.assertEqual((first.phase, first.buy.kind, first.buy.id), ("buy", "news", str(news_id)))
+        self.assertEqual(first.rubric, "Friday Update")
+        self.assertFalse(first.fallback)
+        self.content.save_draft(
+            slot_date=d("2026-12-04"), phase="buy", fmt="text", persona="bedrijfspagina", fallback=False,
+            review_passed=True, payload={}, selection={"buy": {"kind": "news", "id": str(news_id)}},
+            usage=first.usage(),
+        )
+        second = planner.select(slots_for_week(PLAN, d("2026-12-08"))[2])
+        self.assertEqual(second.buy.kind, "case")  # nieuws is op, nu komt de case-pool
+
+    def test_a_case_does_not_return_to_buy_within_eight_weeks(self):
+        only = replace(FACTS, cases=FACTS.cases[:1], offers=())
+        planner = Planner(PLAN, only, self.content)
+        first = planner.select(self.friday())
+        self.assertEqual((first.buy.kind, first.buy.id), ("case", only.cases[0].id))
+        self.content.save_draft(
+            slot_date=d("2026-12-04"), phase="buy", fmt="text", persona="bedrijfspagina", fallback=False,
+            review_passed=True, payload={}, selection={}, usage=first.usage(),
+        )
+        seed_cluster(self.store, self.content, phase="discover", theme="markt_context", label="a")
+        seed_cluster(self.store, self.content, phase="trust", theme="controle", label="b")
+        week2_friday = slots_for_week(PLAN, d("2026-12-08"))[2]
+        self.assertEqual(week2_friday.phase, "buy")
+        again = planner.select(week2_friday)
+        self.assertTrue(again.fallback)  # pool leeg binnen acht weken
+        # na acht weken is de case weer vrij
+        later = slots_for_week(PLAN, d("2026-12-01") + timedelta(days=7 * 9))[2]
+        self.assertEqual(later.phase, "buy")
+        self.assertEqual(planner.select(later).buy.id, only.cases[0].id)
+
+    def test_empty_pool_falls_back_to_trust_before_discover_and_says_so(self):
+        empty = replace(FACTS, cases=(), offers=())
+        seed_cluster(self.store, self.content, phase="discover", theme="markt_context", label="uitleg")
+        seed_cluster(self.store, self.content, phase="trust", theme="rendement_risico", label="twijfel", evidence=True)
+        selection = Planner(PLAN, empty, self.content).select(self.friday())
+        self.assertTrue(selection.fallback)
+        self.assertEqual(selection.phase, "trust")
+        self.assertTrue(any("fallback" in note.lower() for note in selection.notes))
+        self.assertIsNotNone(selection.cluster)
+
+    def test_fallback_picks_the_phase_furthest_under_target(self):
+        empty = replace(FACTS, cases=(), offers=())
+        seed_cluster(self.store, self.content, phase="discover", theme="markt_context", label="uitleg")
+        seed_cluster(self.store, self.content, phase="trust", theme="rendement_risico", label="twijfel", evidence=True)
+        for offset, phase in ((0, "trust"), (2, "trust")):
+            self.content.save_draft(
+                slot_date=d("2026-12-01") + timedelta(days=offset), phase=phase, fmt="text", persona="sales_partner",
+                fallback=False, review_passed=True, payload={}, selection={}, usage=[],
+            )
+        selection = Planner(PLAN, empty, self.content).select(self.friday())
+        self.assertEqual(selection.phase, "discover")
+
+    def test_highest_priority_cluster_wins_and_frequency_times_pain_is_the_priority(self):
+        low = seed_cluster(self.store, self.content, phase="trust", theme="controle", label="laag", n=2, pain=1)
+        high = seed_cluster(self.store, self.content, phase="trust", theme="proces", label="hoog", n=3, pain=3, evidence=True)
+        self.assertEqual(self.content.cluster(high).priority, 9)
+        self.assertEqual(self.content.cluster(low).priority, 2)
+        thursday = slots_for_week(PLAN, d("2026-12-01"))[1]
+        self.assertEqual(Planner(PLAN, FACTS, self.content).select(thursday).cluster.id, high)
+
+    def test_used_cluster_is_blocked_for_six_weeks_unless_frequency_jumped(self):
+        cluster_id = seed_cluster(self.store, self.content, phase="trust", theme="proces", label="x", n=2, evidence=True)
+        cluster = self.content.cluster(cluster_id)
+        usage = mock.Mock(used_on=d("2026-12-01"), frequency=2)
+        rotation = PLAN.rotation
+        self.assertFalse(cluster_eligible(cluster, usage, d("2026-12-15"), rotation))
+        self.assertTrue(cluster_eligible(cluster, usage, d("2027-01-12"), rotation))  # zes weken later
+        bigger = replace(cluster, frequency=6)
+        self.assertTrue(cluster_eligible(bigger, usage, d("2026-12-15"), rotation))
+        self.assertTrue(cluster_eligible(cluster, None, d("2026-12-15"), rotation))
+
+    def test_themes_are_spread_over_consecutive_posts(self):
+        self.content.save_draft(
+            slot_date=d("2026-11-26"), phase="trust", fmt="text", persona="sales_partner", fallback=False,
+            review_passed=True, payload={}, selection={"theme": "rendement_risico", "segment": "landbouw"}, usage=[],
+        )
+        same = seed_cluster(self.store, self.content, phase="trust", theme="rendement_risico", label="zelfde", n=4, pain=3, evidence=True)
+        other = seed_cluster(self.store, self.content, phase="trust", theme="controle", label="ander", n=2, pain=1, evidence=True, segment="industrie")
+        thursday = slots_for_week(PLAN, d("2026-12-01"))[1]
+        selection = Planner(PLAN, FACTS, self.content).select(thursday)
+        self.assertEqual(selection.cluster.id, other)
+        self.assertNotEqual(selection.cluster.id, same)
+
+    def test_same_sector_is_avoided_when_another_is_available(self):
+        self.content.save_draft(
+            slot_date=d("2026-11-26"), phase="trust", fmt="text", persona="sales_partner", fallback=False,
+            review_passed=True, payload={}, selection={"theme": "controle", "segment": "landbouw"}, usage=[],
+        )
+        seed_cluster(self.store, self.content, phase="trust", theme="proces", label="landbouw", n=4, pain=3, evidence=True, segment="landbouw")
+        other = seed_cluster(self.store, self.content, phase="trust", theme="bewijs", label="industrie", n=2, pain=1, evidence=True, segment="industrie")
+        thursday = slots_for_week(PLAN, d("2026-12-01"))[1]
+        self.assertEqual(Planner(PLAN, FACTS, self.content).select(thursday).cluster.id, other)
+
+    def test_trust_cluster_without_evidence_becomes_a_poll(self):
+        seed_cluster(self.store, self.content, phase="trust", theme="rendement_risico", label="zorg", evidence=False)
+        thursday = slots_for_week(PLAN, d("2026-12-01"))[1]
+        selection = Planner(PLAN, FACTS, self.content).select(thursday)
+        self.assertEqual(selection.format, "poll")
+
+    def test_dry_run_copy_leaves_the_real_database_alone(self):
+        seed_cluster(self.store, self.content, phase="trust", theme="proces", label="x", evidence=True)
+        copy = self.content.clone_in_memory()
+        copy.save_draft(
+            slot_date=d("2026-12-03"), phase="trust", fmt="text", persona="sales_partner", fallback=False,
+            review_passed=True, payload={}, selection={}, usage=[],
+        )
+        self.assertIsNotNone(copy.draft(d("2026-12-03")))
+        self.assertIsNone(self.content.draft(d("2026-12-03")))
+        copy.conn.close()
+
+
+# --- validators --------------------------------------------------------------------------
+
+
+def good_text(phase="trust", **override):
+    posts = {
+        "discover": "Je uitbreiding ligt klaar, maar je aansluiting zegt nee.\n\nDat is netcongestie, gewoon uitgelegd.\n\nWaar loop jij tegenaan?",
+        "trust": f"Wat als de prijzen tegenvallen en ik vastzit?\n\nEen eerlijk antwoord: een batterij is geen garantie.\n\n{SOFT_CTA}",
+        "buy": "Wachten op je aansluiting kost je tijd.\n\nBij een klant ging het zo. Doe de battery control scan.",
+    }
+    hook = posts[phase].split("\n")[0]
+    draft = {
+        "slot_date": "2026-12-03",
+        "phase": phase,
+        "format": "text",
+        "author_persona": "sales_partner",
+        "hook": hook,
+        "post_text": posts[phase],
+        "carousel_slides": [],
+        "poll": None,
+        "chart": None,
+        "cta": {"discover": "", "trust": SOFT_CTA, "buy": "battery control scan"}[phase],
+        "first_comment": None,
+        "suggested_replies": ["a", "b", "c"],
+        "source_cluster_ids": ["c0001"],
+        "facts_used": ["claim.1"],
+        "placeholders": [],
+        "review": {"passed": True, "issues": []},
+    }
+    draft.update(override)
+    return draft
+
+
+def context(phase="trust", **override):
+    ctx = ValidationContext(
+        facts=FACTS,
+        phase=phase,
+        format="text",
+        slot_year=2026,
+        known_cluster_ids={"c0001"},
+        source_texts=["Een ondernemer maakt zich zorgen over de prijzen."],
+        raw_texts=["Ik maak me enorme zorgen dat de stroomprijzen straks tegenvallen voor mijn bedrijf in Brabant."],
+        length=(0, 5000),
+    )
+    for key, value in override.items():
+        setattr(ctx, key, value)
+    return ctx
+
+
+def codes(draft, ctx):
+    return {issue.code for issue in blocking(validate_draft(draft, ctx))}
+
+
+class ValidatorTests(unittest.TestCase):
+    def test_clean_drafts_pass_in_every_phase(self):
+        for phase in ("discover", "trust", "buy"):
+            self.assertEqual(codes(good_text(phase), context(phase)), set(), phase)
+
+    def test_invented_number_is_caught(self):
+        bad = good_text("trust")
+        bad["post_text"] = bad["post_text"].replace("geen garantie", "geen garantie, het scheelt 37 procent")
+        self.assertIn("number", codes(bad, context("trust")))
+
+    def test_number_from_the_fact_sheet_is_allowed_and_placeholder_numbers_are_ignored(self):
+        ok = good_text("trust")
+        ok["post_text"] = ok["post_text"].replace("geen garantie", "geen garantie, zoals bij Stamhuis in 2026 met 3,5 MWh")
+        ok["facts_used"] = ["case.stamhuis"]
+        self.assertNotIn("number", codes(ok, context("trust")))
+        placeholder = good_text("trust")
+        placeholder["post_text"] = placeholder["post_text"].replace("geen garantie", "geen garantie, het scheelt [INVULLEN: 12 procent uit de case]")
+        self.assertNotIn("number", codes(placeholder, context("trust")))
+
+    def test_no_return_figures_without_public_numbers(self):
+        draft = good_text("trust")
+        draft["post_text"] = draft["post_text"].replace("geen garantie", "geen garantie. Het rendement ligt rond 9 procent")
+        ctx = context("trust", source_texts=["Iemand noemt een rendement van 9 procent."])
+        found = codes(draft, ctx)
+        self.assertIn("rendement_number", found)
+        self.assertNotIn("number", found)  # het getal staat in de bron, maar rendement vraagt een publieke bron
+
+    def test_link_markdown_emoji_and_hashtags_fail(self):
+        for needle, code in (
+            (" Kijk op https://fridayenergy.nl", "link"),
+            (" Meer op fridayenergy.nl", "link"),
+            (" Dit is **belangrijk**", "markdown"),
+            ("\n\n# Kop", "markdown"),
+            (" Top \U0001F680", "emoji"),
+            (" #a #b #c #d", "hashtags"),
+        ):
+            draft = good_text("discover")
+            draft["post_text"] = draft["post_text"].replace("gewoon uitgelegd.", "gewoon uitgelegd." + needle)
+            self.assertIn(code, codes(draft, context("discover")), needle)
+
+    def test_case_that_is_not_in_the_case_file_is_caught(self):
+        draft = good_text("buy")
+        draft["facts_used"] = ["case.zonnebloem"]
+        self.assertIn("unknown_case", codes(draft, context("buy")))
+        named = good_text("buy")
+        named["post_text"] = named["post_text"].replace("een klant", "Tuinbouwbedrijf Zonnebloem B.V.")
+        self.assertIn("unknown_name", codes(named, context("buy")))
+        known = good_text("buy")
+        known["post_text"] = known["post_text"].replace("een klant", "Kaasboerderij De Deelen")
+        self.assertNotIn("unknown_name", codes(known, context("buy")))
+
+    def test_missing_source_cluster_fails_for_discover_and_trust(self):
+        for phase in ("discover", "trust"):
+            missing = good_text(phase, source_cluster_ids=[])
+            self.assertIn("source", codes(missing, context(phase)))
+            unknown = good_text(phase, source_cluster_ids=["c9999"])
+            self.assertIn("source", codes(unknown, context(phase)))
+
+    def test_actions_must_fit_the_phase(self):
+        self.assertIn("cta", codes(good_text("discover", cta="Neem contact op"), context("discover")))
+        discover = good_text("discover")
+        discover["post_text"] += "\nDoe de battery control scan."
+        self.assertIn("cta", codes(discover, context("discover")))
+        trust = good_text("trust")
+        trust["post_text"] = trust["post_text"].replace(SOFT_CTA, "Plan een gesprek.")
+        self.assertIn("cta", codes(trust, context("trust")))
+        none = good_text("buy")
+        none["post_text"] = none["post_text"].replace(" Doe de battery control scan.", "")
+        self.assertIn("cta", codes(none, context("buy")))
+        two = good_text("buy")
+        two["post_text"] += " Of word partner worden? Nee: partner worden kan ook."
+        self.assertIn("cta", codes(two, context("buy")))
+
+    def test_hook_must_be_in_the_first_two_lines_and_no_product_in_the_first_paragraph(self):
+        draft = good_text("trust", hook="Een totaal andere zin")
+        self.assertIn("hook", codes(draft, context("trust")))
+        product = good_text("discover")
+        product["post_text"] = "Friday Battery lost dit op.\n\n" + product["post_text"]
+        self.assertIn("product_first", codes(product, context("discover")))
+
+    def test_friday_buy_post_starts_with_the_rubric(self):
+        draft = good_text("buy")
+        self.assertIn("rubric", codes(draft, context("buy", rubric="Friday Update")))
+        draft["post_text"] = "Friday Update: " + draft["post_text"]
+        draft["hook"] = "Friday Update: wachten op je aansluiting kost je tijd."
+        draft["post_text"] = draft["post_text"].replace("Friday Update: Wachten", "Friday Update: wachten")
+        self.assertNotIn("rubric", codes(draft, context("buy", rubric="Friday Update")))
+
+    def test_privacy_quotes_names_and_handles(self):
+        copied = good_text("trust")
+        copied["post_text"] = copied["post_text"].replace(
+            "Een eerlijk antwoord",
+            "Ik maak me enorme zorgen dat de stroomprijzen straks tegenvallen voor mijn bedrijf",
+        )
+        self.assertIn("quote", codes(copied, context("trust")))
+        handle = good_text("trust")
+        handle["post_text"] += " zei u/pietje"
+        self.assertIn("handle", codes(handle, context("trust")))
+        named = good_text("trust")
+        named["post_text"] = named["post_text"].replace("een batterij", "volgens Pietje een batterij")
+        self.assertIn("author_name", codes(named, context("trust", author_names=["Pietje Bel"])))
+
+    def test_delivery_and_algorithm_claims_need_a_source(self):
+        draft = good_text("trust")
+        draft["post_text"] = draft["post_text"].replace("geen garantie", "geen garantie, onze levertijd is kort")
+        self.assertIn("delivery", codes(draft, context("trust")))
+        algo = good_text("trust")
+        algo["post_text"] = algo["post_text"].replace("geen garantie", "geen garantie, ons algoritme rekent slim")
+        self.assertIn("algorithm", codes(algo, context("trust")))
+        news = NewsItem(1, "Nieuwe levertijd", "", "", "", "")
+        self.assertNotIn("delivery", codes(draft, context("trust", news=news, news_ids={"news.1"})))
+
+    def test_first_comment_may_only_link_to_the_own_site_with_utm(self):
+        draft = good_text("trust", first_comment="Meer: https://example.com/x")
+        self.assertIn("first_comment", codes(draft, context("trust")))
+        ok = good_text("trust", first_comment="Meer: https://fridayenergy.nl/?utm_source=linkedin&utm_medium=organic")
+        self.assertNotIn("first_comment", codes(ok, context("trust")))
+
+    def test_length_is_only_a_warning(self):
+        issues = validate_draft(good_text("trust"), context("trust", length=(800, 1500)))
+        self.assertTrue(any(i.code == "length" and i.severity == "warning" for i in issues))
+        self.assertNotIn("length", {i.code for i in blocking(issues)})
+
+    def test_schema_accepts_a_good_draft_and_rejects_bad_ones(self):
+        good = good_text("trust")
+        self.assertEqual(validate_schema(good), [])
+        for broken in (
+            {**good, "phase": "awareness"},
+            {**good, "format": "video"},
+            {**good, "slot_date": "morgen"},
+            {**good, "poll": {"question": "x", "options": ["een"]}},
+            {k: v for k, v in good.items() if k != "post_text"},
+        ):
+            self.assertTrue(validate_schema(broken))
+
+
+# --- classificatie, clustering en het hele concept -------------------------------------------
+
+
+def classify_answer(user: str):
+    return {
+        "relevant": True,
+        "text_anonymized": "Een ondernemer vreest dat de stroomprijzen tegenvallen en vraagt zich af wie dan betaalt.",
+        "segment": "landbouw",
+        "role": "eigenaar",
+        "phase": "trust",
+        "theme": "rendement_risico",
+        "emotion": "zorg",
+        "pain": 5,
+        "evidence_available": "nee",
+        "prospect_phrases": ["prijzen vallen tegen"],
+    }
+
+
+class ClassifyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp, self.store, self.content = make_env()
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def ingest(self, n=3):
+        for index in range(n):
+            self.store.ingest(
+                [
+                    Signal(
+                        source="reddit",
+                        topic_ids=(),
+                        title=f"Batterij twijfel {index}",
+                        body="Mijn mail is jan@example.nl en bel 06 12345678. Wat als de prijzen tegenvallen met zo'n batterij?",
+                        url=f"https://reddit.test/{index}",
+                        author="PietjeBel",
+                    )
+                ]
+            )
+
+    def test_prescrub_removes_contact_details_and_handles(self):
+        text = prescrub("Mail jan@example.nl of bel 06 12345678, zie https://x.nl en u/pietje of @jan")
+        for needle in ("@", "example", "12345678", "https", "pietje"):
+            self.assertNotIn(needle, text)
+        self.assertNotIn("Pietje", postscrub("Pietje zei dit", ["Pietje Bel"]))
+
+    def test_classification_stores_clean_validated_fields(self):
+        self.ingest()
+        llm = FakeLLM([("Je classificeert", classify_answer)])
+        report = classify_pending(self.content, llm, "Je classificeert", FACTS, limit=10)
+        self.assertEqual(report.done, 3)
+        rows = self.content.conn.execute("SELECT * FROM item_analysis").fetchall()
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(all(row["pain"] == 3 for row in rows))  # 5 wordt naar 1 tot 3 teruggebracht
+        self.assertTrue(all(row["phase"] == "trust" for row in rows))
+        for _system, user in llm.calls:
+            for needle in ("jan@example.nl", "12345678"):
+                self.assertNotIn(needle, user)  # contactgegevens gaan niet naar het model
+
+    def test_failed_items_are_retried_next_time_and_phase_garbage_is_not_stored(self):
+        self.ingest(1)
+        llm = FakeLLM([("Je classificeert", lambda user: {**classify_answer(user), "phase": "awareness"})])
+        report = classify_pending(self.content, llm, "Je classificeert", FACTS, limit=10)
+        self.assertEqual((report.done, report.failed), (0, 1))
+        self.assertEqual(len(self.content.unclassified(10)), 1)
+
+    def test_clustering_groups_items_and_keeps_existing_ids(self):
+        self.ingest(4)
+        classify_pending(self.content, FakeLLM([("Je classificeert", classify_answer)]), "Je classificeert", FACTS, limit=10)
+
+        def grouping(user):
+            ids = [int(line.split(":")[0].lstrip("- ")) for line in user.split("Nieuwe items:")[1].strip().splitlines()]
+            return {"assignments": [{"item_id": i, "cluster_id": None, "new_label": "prijzen vallen tegen"} for i in ids]}
+
+        cluster_pending(self.content, FakeLLM([("Je groepeert", grouping)]), "Je groepeert")
+        clusters = self.content.clusters("trust")
+        self.assertEqual(len(clusters), 1)
+        self.assertEqual(clusters[0].frequency, 4)
+        self.assertEqual(clusters[0].priority, 4 * 3)
+        first_id = clusters[0].id
+        self.ingest(5)  # nieuwe items komen in hetzelfde cluster
+        classify_pending(self.content, FakeLLM([("Je classificeert", classify_answer)]), "Je classificeert", FACTS, limit=10)
+
+        def join_existing(user):
+            ids = [int(line.split(":")[0].lstrip("- ")) for line in user.split("Nieuwe items:")[1].strip().splitlines()]
+            return {"assignments": [{"item_id": i, "cluster_id": first_id} for i in ids]}
+
+        cluster_pending(self.content, FakeLLM([("Je groepeert", join_existing)]), "Je groepeert")
+        merged = self.content.clusters("trust")
+        self.assertEqual([c.id for c in merged], [first_id])
+        self.assertEqual(merged[0].frequency, 5)
+
+
+def raw_for(phase):
+    if phase == "discover":
+        return {
+            "hook": "Je uitbreiding ligt klaar, maar je aansluiting zegt nee.",
+            "post_text": "Je uitbreiding ligt klaar, maar je aansluiting zegt nee.\n\nDat is netcongestie, gewoon uitgelegd.\n\nWaar loop jij tegenaan?",
+            "carousel_slides": [{"title": f"Slide {i}", "text": "Een korte regel."} for i in range(7)],
+            "cta": "",
+            "first_comment": "Meer uitleg: {LINK}",
+            "suggested_replies": ["Dank, goede vraag.", "Hoe lang wacht je al?", "Wat heb je uitgesteld?"],
+            "facts_used": ["claim.1"],
+        }
+    if phase == "trust":
+        return {
+            "hook": "Wat als de prijzen tegenvallen en ik vastzit?",
+            "post_text": f"Wat als de prijzen tegenvallen en ik vastzit?\n\nEen eerlijk antwoord: een batterij is geen garantie.\n\n{SOFT_CTA}",
+            "cta": SOFT_CTA,
+            "first_comment": None,
+            "suggested_replies": ["a", "b", "c"],
+            "facts_used": ["claim.2"],
+        }
+    return {
+        "hook": "Wachten op je aansluiting kost je tijd.",
+        "post_text": "Friday Update: wachten op je aansluiting kost je tijd.\n\nBij [INVULLEN: klant uit de case] ging het zo. Wij leverden [INVULLEN: wat Friday leverde].\n\nDoe de battery control scan.",
+        "cta": "battery control scan",
+        "first_comment": "Scan aanvragen: {LINK}",
+        "suggested_replies": ["a", "b", "c"],
+        "facts_used": [],
+    }
+
+
+def phase_of(system: str) -> str:
+    for phase in ("Discover", "Trust", "Buy"):
+        if f"Deze post is een {phase}-post" in system:
+            return phase.lower()
+    raise AssertionError("geen draft-prompt")
+
+
+class GenerationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp, self.store, self.content = make_env()
+        seed_cluster(self.store, self.content, phase="discover", theme="markt_context", label="uitleg netcongestie", n=3, evidence=False)
+        seed_cluster(self.store, self.content, phase="trust", theme="rendement_risico", label="prijzen vallen tegen", n=4, pain=3, evidence=True)
+        self.drafts_seen: list[str] = []
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def llm(self, draft_handler=None):
+        def draft(user, system_phase):
+            return (draft_handler or (lambda phase, user: raw_for(phase)))(system_phase, user)
+
+        class Router(FakeLLM):
+            def complete(inner, system, user, *, max_tokens=None):
+                inner.calls.append((system, user))
+                if "Je bent de eindredacteur" in system:
+                    return json.dumps({"passed": True, "issues": []})
+                return json.dumps(draft(user, phase_of(system)))
+
+        return Router([])
+
+    def generator(self, llm, facts=FACTS):
+        settings = replace(SETTINGS, facts=facts)
+        return Generator(ROOT, settings, self.content, llm)
+
+    def test_a_week_gives_three_drafts_with_the_right_mix_sources_and_review(self):
+        results = plan_week(self.generator(self.llm()), d("2026-12-01"))
+        self.assertEqual([r.slot.phase for r in results], ["discover", "trust", "buy"])
+        for result in results:
+            row = result.draft
+            self.assertIsNotNone(row, result.selection.problem)
+            self.assertEqual(validate_schema(row.payload), [], row.payload)
+            self.assertIn("passed", row.payload["review"])
+            self.assertTrue(row.payload["facts_used"])
+            self.assertTrue(row.payload["review"]["passed"], row.payload["review"])
+        discover, trust, buy = (r.draft for r in results)
+        self.assertEqual(discover.payload["format"], "carousel")
+        self.assertTrue(discover.payload["source_cluster_ids"])
+        self.assertTrue(trust.payload["source_cluster_ids"])
+        self.assertIn("fridayenergy.nl/?utm_source=linkedin", discover.payload["first_comment"])
+        self.assertNotIn("{LINK}", discover.payload["first_comment"])
+        self.assertEqual(buy.payload["placeholders"][0], "[INVULLEN: klant uit de case]")
+        self.assertTrue(buy.payload["post_text"].startswith("Friday Update"))
+        self.assertTrue(any(f.startswith("case.") for f in buy.payload["facts_used"]))
+
+    def test_used_clusters_and_pool_items_are_registered(self):
+        plan_week(self.generator(self.llm()), d("2026-12-01"))
+        used = [c for c in self.content.clusters() if self.content.last_usage("cluster", c.id)]
+        self.assertEqual(len(used), 2)
+        case_use = self.content.conn.execute("SELECT COUNT(*) AS n FROM usage WHERE kind = 'case'").fetchone()["n"]
+        self.assertEqual(case_use, 1)
+
+    def test_existing_drafts_are_reused_unless_forced(self):
+        gen = self.generator(self.llm())
+        plan_week(gen, d("2026-12-01"))
+        before = len(gen.llm.calls)
+        again = plan_week(gen, d("2026-12-01"))
+        self.assertTrue(all(r.reused for r in again))
+        self.assertEqual(len(gen.llm.calls), before)
+
+    def test_a_bad_draft_is_regenerated_once_with_the_problems_as_instruction(self):
+        attempts: dict[str, int] = {}
+
+        def handler(phase, user):
+            attempts[phase] = attempts.get(phase, 0) + 1
+            raw = raw_for(phase)
+            if phase == "trust" and attempts[phase] == 1:
+                raw["post_text"] = raw["post_text"].replace("geen garantie", "geen garantie, het scheelt 37 procent")
+            return raw
+
+        gen = self.generator(self.llm(handler))
+        results = plan_week(gen, d("2026-12-01"))
+        trust = results[1].draft
+        self.assertEqual(attempts["trust"], 2)
+        self.assertTrue(trust.payload["review"]["passed"])
+        retry_prompt = [user for system, user in gen.llm.calls if phase_of_safe(system) == "trust"][1]
+        self.assertIn("De vorige versie werd afgekeurd", retry_prompt)
+        self.assertIn("37", retry_prompt)
+
+    def test_a_draft_that_keeps_failing_is_delivered_flagged_not_hidden(self):
+        def handler(phase, user):
+            raw = raw_for(phase)
+            if phase == "trust":
+                raw["post_text"] = raw["post_text"].replace("geen garantie", "geen garantie, het scheelt 37 procent")
+            return raw
+
+        results = plan_week(self.generator(self.llm(handler)), d("2026-12-01"))
+        row = results[1].draft
+        self.assertFalse(row.payload["review"]["passed"])
+        self.assertTrue(any("37" in issue for issue in row.payload["review"]["issues"]))
+        text = "\n".join(m["text"] for m in day_messages(row))
+        self.assertIn("REVIEW NIET GEHAALD", text)
+        self.assertIn("37", text)
+
+    def test_the_llm_review_can_fail_a_draft_that_passes_the_validators(self):
+        class Strict(FakeLLM):
+            def complete(inner, system, user, *, max_tokens=None):
+                if "Je bent de eindredacteur" in system:
+                    return json.dumps({"passed": False, "issues": ["8. Klinkt als een brochure."]})
+                return json.dumps(raw_for(phase_of(system)))
+
+        row = plan_week(self.generator(Strict([])), d("2026-12-01"))[0].draft
+        self.assertFalse(row.payload["review"]["passed"])
+        self.assertIn("8. Klinkt als een brochure.", row.payload["review"]["issues"])
+
+    def test_empty_buy_pool_falls_back_and_reports_it(self):
+        seed_cluster(self.store, self.content, phase="trust", theme="proces", label="uitbetaling", n=2, evidence=True, segment="industrie")
+        empty = replace(FACTS, cases=(), offers=())
+        results = plan_week(self.generator(self.llm(), empty), d("2026-12-01"))
+        friday = results[2]
+        self.assertTrue(friday.draft.fallback)
+        self.assertEqual(friday.draft.phase, "trust")
+        self.assertIn("FALLBACK", "\n".join(m["text"] for m in day_messages(friday.draft)))
+        self.assertIn("fallback", week_messages(results)[0]["text"].lower())
+
+    def test_slack_messages_keep_the_post_text_plain_and_in_its_own_message(self):
+        row = plan_week(self.generator(self.llm()), d("2026-12-01"))[0].draft
+        messages = day_messages(row)
+        self.assertEqual(messages[1]["text"], row.payload["post_text"])
+        self.assertIs(messages[1]["mrkdwn"], False)
+        self.assertIn("Bron: Discover", messages[0]["text"])
+        self.assertIn("keer gehoord in", messages[0]["text"])
+        self.assertIn("Slide-outline", messages[2]["text"])
+
+    def test_week_overview_lists_each_slot_with_source_and_hook(self):
+        results = plan_week(self.generator(self.llm()), d("2026-12-01"))
+        text = week_messages(results)[0]["text"]
+        for fragment in ("dinsdag 1 dec", "donderdag 3 dec", "vrijdag 4 dec", "Hook:", "Bron:", "INVULLEN"):
+            self.assertIn(fragment, text)
+
+    def test_a_slot_without_a_free_cluster_is_reported_and_nothing_is_invented(self):
+        only_discover = Generator(ROOT, SETTINGS, self.content, self.llm())
+        self.content.conn.execute("DELETE FROM clusters WHERE phase = 'trust'")
+        self.content.conn.commit()
+        results = plan_week(only_discover, d("2026-12-01"))
+        trust = results[1]
+        self.assertIsNone(trust.draft)
+        self.assertIn("geen vrij trust-cluster", trust.selection.problem)
+        self.assertIn("Geen concept", week_messages(results)[0]["text"])
+
+
+def phase_of_safe(system: str):
+    try:
+        return phase_of(system)
+    except AssertionError:
+        return None
+
+
+class LLMTests(unittest.TestCase):
+    def test_json_is_found_inside_chatty_answers(self):
+        self.assertEqual(parse_json('Hier: ```json\n{"a": 1}\n``` klaar'), {"a": 1})
+        with self.assertRaises(LLMError):
+            parse_json("geen json")
+
+    def test_keys_come_from_the_environment_or_data_and_never_from_the_repo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.dict(os.environ, {}, clear=True):
+                with self.assertRaises(ConfigError):
+                    make_llm(root, {"provider": "anthropic", "model": "m"})
+                (root / "data").mkdir()
+                (root / "data" / "anthropic_key.txt").write_text("# sleutel\nsk-test\n")
+                with self.assertRaises(ConfigError):
+                    make_llm(root, {"provider": "anthropic", "model": ""})  # model ontbreekt
+                self.assertEqual(make_llm(root, {"provider": "anthropic", "model": "m"}).model, "m")
+            with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "sk-env", "LLM_MODEL": "env-model"}, clear=True):
+                self.assertEqual(make_llm(root, {"provider": "anthropic", "model": "m"}).model, "env-model")
+
+    def test_no_secrets_or_personal_data_are_committed(self):
+        for path in list((ROOT / "config").glob("*.yaml")) + list((ROOT / "prompts").glob("*.md")):
+            text = path.read_text(encoding="utf-8")
+            for needle in ("sk-ant", "hooks.slack.com/services/T", "li_at"):
+                self.assertNotIn(needle, text, path.name)
+
+
+if __name__ == "__main__":
+    unittest.main()

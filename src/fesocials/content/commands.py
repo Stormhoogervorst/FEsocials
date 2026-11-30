@@ -1,0 +1,336 @@
+from __future__ import annotations
+
+import sys
+from datetime import date, datetime
+from pathlib import Path
+
+from fesocials.config import AppConfig
+from fesocials.content.classify import classify_pending, cluster_pending
+from fesocials.content.deliver import day_messages, week_messages
+from fesocials.content.generate import Generator, SlotResult, plan_week
+from fesocials.content.llm import LLMError, make_llm
+from fesocials.content.planner import week_start
+from fesocials.content.prompts import load_prompt
+from fesocials.content.settings import PHASES, load_content
+from fesocials.content.store import ContentStore
+from fesocials.errors import ConfigError, SourceFailure
+from fesocials.models import Signal
+from fesocials.slack import deliver, webhook_url
+from fesocials.store import Store
+from fesocials.text import AMSTERDAM, clip
+
+
+def register(commands) -> None:
+    content = commands.add_parser(
+        "content",
+        help="Postconcepten volgens de funnel Discover, Trust en Buy (er wordt nooit gepost)",
+    )
+    sub = content.add_subparsers(dest="content_command", required=True)
+
+    add = sub.add_parser("add", help="Voeg zelf een uitspraak toe (bijvoorbeeld uit een salesgesprek)")
+    add.add_argument("text", help="De tekst, of - om van stdin te lezen")
+    add.add_argument("--source", default="salesgesprek", help="Herkomst in woorden, zonder naam")
+    add.set_defaults(func=cmd_add)
+
+    news = sub.add_parser("news", help="Productnieuws voor de Buy-posts")
+    news_sub = news.add_subparsers(dest="news_command", required=True)
+    news_add = news_sub.add_parser("add", help="Voeg een nieuwsitem toe")
+    news_add.add_argument("--what", required=True, help="Wat is er nieuw")
+    news_add.add_argument("--sector", default="", help="Voor welke sector")
+    news_add.add_argument("--outcome", default="", help="Welke uitkomst voor de klant")
+    news_add.add_argument("--evidence", default="", help="Bewijs (optioneel)")
+    news_add.add_argument("--action", default="", help="Gewenste actie")
+    news_add.set_defaults(func=cmd_news_add)
+    news_list = news_sub.add_parser("list", help="Toon nieuwsitems")
+    news_list.set_defaults(func=cmd_news_list)
+
+    refresh = sub.add_parser("refresh", help="Classificeer en cluster nieuwe input")
+    refresh.add_argument("--limit", type=int, default=100, help="Hoeveel nieuwe items maximaal")
+    refresh.set_defaults(func=cmd_refresh)
+
+    clusters = sub.add_parser("clusters", help="Toon de beste clusters per fase")
+    clusters.add_argument("--top", type=int, default=5)
+    clusters.add_argument("--refresh", action="store_true", help="Eerst nieuwe input verwerken")
+    clusters.set_defaults(func=cmd_clusters)
+
+    plan = sub.add_parser("plan", help="Maak de concepten voor een week")
+    plan.add_argument("--week-of", help="Een datum (JJJJ-MM-DD) in de gewenste week; standaard vandaag")
+    plan.add_argument("--dry-run", action="store_true", help="Niets opslaan en niets versturen")
+    plan.add_argument("--force", action="store_true", help="Bestaande concepten opnieuw maken")
+    plan.add_argument("--no-refresh", action="store_true", help="Geen nieuwe input verwerken")
+    plan.set_defaults(func=cmd_plan)
+
+    send = sub.add_parser("deliver", help="Stuur het weekoverzicht of het concept van de dag naar Slack")
+    send.add_argument("--kind", choices=("week", "day"), required=True)
+    send.add_argument("--date", help="Datum (JJJJ-MM-DD); standaard vandaag")
+    send.add_argument("--channel", choices=("test", "live"), default="test")
+    send.add_argument("--force", action="store_true", help="Concepten opnieuw maken")
+    send.add_argument("--print", dest="print_only", action="store_true", help="Alleen tonen, niet versturen")
+    send.set_defaults(func=cmd_deliver)
+
+
+# --- hulpjes -------------------------------------------------------------------------------
+
+
+def _today() -> date:
+    return datetime.now(AMSTERDAM).date()
+
+
+def _parse_date(value: str | None) -> date:
+    if not value:
+        return _today()
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise SystemExit(f"'{value}' is geen datum. Gebruik JJJJ-MM-DD.")
+
+
+def _open(config: AppConfig) -> tuple[Store, ContentStore]:
+    store = Store(config.database)
+    return store, ContentStore(store.conn)
+
+
+def _generator(config: AppConfig, content: ContentStore) -> Generator:
+    settings = load_content(config.root)
+    try:
+        llm = make_llm(config.root, settings.plan.llm)
+    except ConfigError as exc:
+        raise SystemExit(str(exc)) from exc
+    return Generator(config.root, settings, content, llm)
+
+
+def _refresh(gen: Generator, limit: int) -> None:
+    report = classify_pending(
+        gen.content,
+        gen.llm,
+        gen.prompt("classify"),
+        gen.settings.facts,
+        limit=limit,
+        progress=print,
+    )
+    clustered = cluster_pending(gen.content, gen.llm, gen.prompt("cluster"))
+    print(
+        f"Classificatie: {report.done} verwerkt, {report.skipped} overgeslagen, "
+        f"{report.failed} mislukt (volgende keer opnieuw). Clusters: {clustered} items ingedeeld."
+    )
+
+
+def _guard(func):
+    def wrapper(args) -> int:
+        try:
+            return func(args)
+        except (ConfigError, LLMError, SourceFailure) as exc:
+            print(exc)
+            return 1
+
+    return wrapper
+
+
+# --- commando's ----------------------------------------------------------------------------
+
+
+def _config(args) -> AppConfig:
+    from fesocials.cli import _config as load
+
+    return load(args)
+
+
+@_guard
+def cmd_add(args) -> int:
+    config = _config(args)
+    text = sys.stdin.read() if args.text == "-" else args.text
+    text = text.strip()
+    if len(text) < 20:
+        print("Die tekst is te kort om iets mee te doen.")
+        return 1
+    signal = Signal(
+        source="handmatig",
+        topic_ids=(),
+        title=clip(text.split(". ")[0], 180),
+        body=text,
+        url="",
+        outlet=args.source,
+        channel="handmatig",
+    )
+    store, _content = _open(config)
+    try:
+        new, _ = store.ingest([signal])
+    finally:
+        store.close()
+    print("Toegevoegd. Draai `fesocials content refresh` om het te classificeren." if new else "Dit stond er al.")
+    return 0
+
+
+@_guard
+def cmd_news_add(args) -> int:
+    config = _config(args)
+    store, content = _open(config)
+    try:
+        news_id = content.add_news(args.what, args.sector, args.outcome, args.evidence, args.action)
+    finally:
+        store.close()
+    print(f"Nieuwsitem {news_id} toegevoegd. Het komt in de Buy-pool.")
+    return 0
+
+
+@_guard
+def cmd_news_list(args) -> int:
+    config = _config(args)
+    store, content = _open(config)
+    try:
+        items = content.news()
+        if not items:
+            print("Nog geen productnieuws. Voeg toe met: fesocials content news add --what ...")
+            return 0
+        for item in items:
+            used = content.last_usage("news", str(item.id))
+            state = f"gebruikt op {used.used_on}" if used else "nog niet gebruikt"
+            print(f"{item.id}  {state}  {clip(item.what, 100)}")
+    finally:
+        store.close()
+    return 0
+
+
+@_guard
+def cmd_refresh(args) -> int:
+    config = _config(args)
+    store, content = _open(config)
+    try:
+        _refresh(_generator(config, content), args.limit)
+    finally:
+        store.close()
+    return 0
+
+
+@_guard
+def cmd_clusters(args) -> int:
+    config = _config(args)
+    store, content = _open(config)
+    try:
+        if args.refresh:
+            _refresh(_generator(config, content), 100)
+        total = 0
+        for phase in PHASES:
+            ranked = sorted(content.clusters(phase), key=lambda c: (-c.priority, -c.frequency, c.id))
+            print(f"\n{phase.capitalize()} ({len(ranked)} clusters)")
+            for cluster in ranked[: args.top]:
+                total += 1
+                evidence = "bewijs" if cluster.evidence_available else "geen bewijs"
+                used = content.last_usage("cluster", cluster.id)
+                state = f", gebruikt {used.used_on}" if used else ""
+                print(
+                    f"  {cluster.id}  prioriteit {cluster.priority:<6} {cluster.frequency}x in "
+                    f"{len(cluster.sources)} bron(nen), pijn {cluster.pain}, {evidence}{state}"
+                )
+                print(f"        {cluster.theme}: {cluster.label}")
+                if cluster.phrases:
+                    print(f"        zegt: {'; '.join(cluster.phrases[:4])}")
+        if not total:
+            print("\nNog geen clusters. Draai eerst: fesocials content refresh")
+    finally:
+        store.close()
+    return 0
+
+
+def _print_results(results: list[SlotResult]) -> None:
+    from fesocials.content.deliver import context_line, flags
+
+    for result in results:
+        print("=" * 72)
+        row = result.draft
+        if row is None:
+            print(f"{result.slot.date} {result.slot.phase}: geen concept ({result.selection.problem})")
+            continue
+        print(context_line(row) + ("  [bestond al]" if result.reused else ""))
+        print(f"Bron: {row.selection.get('summary') or '-'}")
+        print(f"Cluster: {', '.join(row.payload.get('source_cluster_ids') or []) or '-'}")
+        print(f"Feiten: {', '.join(row.payload.get('facts_used') or []) or '-'}")
+        for note in row.selection.get("notes") or []:
+            print(f"Planning: {note}")
+        for flag in flags(row):
+            print(flag)
+        print("-" * 72)
+        print(row.payload.get("post_text", ""))
+        for slide in row.payload.get("carousel_slides") or []:
+            print(f"  [slide] {slide.get('title')}: {slide.get('text')}")
+        if row.payload.get("poll"):
+            poll = row.payload["poll"]
+            print(f"  [poll] {poll['question']} / " + " / ".join(poll["options"]))
+        if row.payload.get("first_comment"):
+            print(f"  [eerste reactie] {row.payload['first_comment']}")
+
+
+@_guard
+def cmd_plan(args) -> int:
+    config = _config(args)
+    anchor = _parse_date(args.week_of)
+    store, content = _open(config)
+    try:
+        gen = _generator(config, content)
+        if not args.no_refresh:
+            _refresh(gen, 100)
+        if args.dry_run:
+            gen.content = content.clone_in_memory()
+        results = plan_week(gen, anchor, force=args.force or args.dry_run, progress=print)
+        _print_results(results)
+        if args.dry_run:
+            print("\nDry-run: niets opgeslagen en niets verstuurd.")
+        return 0
+    finally:
+        store.close()
+
+
+def _send(config: AppConfig, channel: str, messages: list[dict]) -> bool:
+    try:
+        url = webhook_url(config.root, channel)
+    except ConfigError as exc:
+        print(exc)
+        return False
+    if not url:
+        hint = (
+            "data/slack_webhook_test.txt of SLACK_WEBHOOK_URL_TEST"
+            if channel == "test"
+            else "data/slack_webhook.txt of SLACK_WEBHOOK_URL"
+        )
+        print(f"Geen Slack-webhook voor het {channel}kanaal. Zet die in {hint}.")
+        return False
+    count = deliver(url, messages)
+    print(f"Slack ({channel}): {count} berichten verstuurd.")
+    return True
+
+
+@_guard
+def cmd_deliver(args) -> int:
+    config = _config(args)
+    when = _parse_date(args.date)
+    store, content = _open(config)
+    try:
+        gen = _generator(config, content)
+        _refresh(gen, 100)
+        results = plan_week(gen, when, force=args.force, progress=print)
+        if args.kind == "week":
+            notice = ""
+            if any(r.draft and r.draft.fallback for r in results):
+                notice = "Let op: minstens één slot is een fallback. Zie de regel bij dat slot."
+            messages = week_messages(results, notice=notice)
+            marked = [r.draft.slot_date for r in results if r.draft]
+        else:
+            row = next((r.draft for r in results if r.slot.date == when and r.draft), None)
+            if row is None:
+                slot_ok = any(r.slot.date == when for r in results)
+                print("Geen concept voor deze dag." if slot_ok else "Er is geen postslot op deze dag.")
+                return 0
+            messages = day_messages(row)
+            marked = [row.slot_date]
+        if args.print_only:
+            for message in messages:
+                print("-" * 72)
+                print(message["text"])
+            return 0
+        if not _send(config, args.channel, messages):
+            return 1
+        for day in marked:
+            content.mark_delivered(day, args.kind)
+        return 0
+    finally:
+        store.close()

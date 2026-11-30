@@ -15,12 +15,16 @@ from fesocials.text import AMSTERDAM, MONTHS
 _WEBHOOK_PREFIX = "https://hooks.slack.com/services/"
 
 
-def webhook_url(root: Path) -> str:
-    """Leest de webhook uit de omgeving of uit data/slack_webhook.txt."""
-    env = os.environ.get("SLACK_WEBHOOK_URL", "").strip()
+def webhook_url(root: Path, channel: str = "live") -> str:
+    """Leest de webhook uit de omgeving of uit data/slack_webhook.txt.
+
+    Voor het testkanaal geldt SLACK_WEBHOOK_URL_TEST of data/slack_webhook_test.txt. Het testkanaal
+    valt nooit terug op het echte kanaal."""
+    suffix = "_TEST" if channel == "test" else ""
+    env = os.environ.get(f"SLACK_WEBHOOK_URL{suffix}", "").strip()
     if env:
         return _validate(env)
-    path = root / "data" / "slack_webhook.txt"
+    path = root / "data" / ("slack_webhook_test.txt" if channel == "test" else "slack_webhook.txt")
     if not path.exists():
         return ""
     lines = [line.strip() for line in path.read_text(encoding="utf-8").splitlines()]

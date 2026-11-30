@@ -1,0 +1,420 @@
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+from urllib.parse import urlencode
+
+from fesocials.content.llm import LLM, LLMError, ask_json
+from fesocials.content.planner import Planner, Selection, SlotPlan, slots_for_week, week_start
+from fesocials.content.prompts import load_prompt
+from fesocials.content.schema import validate_schema
+from fesocials.content.settings import ContentSettings
+from fesocials.content.store import Cluster, ContentStore, DraftRow
+from fesocials.content.validators import (
+    PLACEHOLDER,
+    ValidationContext,
+    blocking,
+    draft_texts,
+    validate_draft,
+)
+from fesocials.text import clip
+
+WEEKDAYS_NL = {
+    "mon": "maandag",
+    "tue": "dinsdag",
+    "wed": "woensdag",
+    "thu": "donderdag",
+    "fri": "vrijdag",
+    "sat": "zaterdag",
+    "sun": "zondag",
+}
+PERSONA_TEXT = {
+    "directie": "de directie: een directeur of oprichter, ik-vorm, met een eigen standpunt",
+    "sales_partner": "een collega van sales en partners: ik-vorm, vanuit gesprekken met klanten en partners",
+    "techniek": "iemand van techniek: ik- of wij-vorm, legt uit hoe sturing werkt zonder het te vertroebelen",
+    "bedrijfspagina": "de bedrijfspagina van Friday Energy: wij-vorm",
+}
+THEME_NL = {
+    "markt_context": "marktcontext",
+    "rendement_risico": "rendement en risico",
+    "controle": "controle",
+    "techniek_veiligheid": "techniek en veiligheid",
+    "proces": "proces en uitbetaling",
+    "bewijs": "bewijs",
+    "product": "product",
+}
+
+
+@dataclass
+class Generator:
+    root: Path
+    settings: ContentSettings
+    content: ContentStore
+    llm: LLM
+
+    def prompt(self, name: str) -> str:
+        return load_prompt(self.root, name)
+
+
+@dataclass
+class SlotResult:
+    slot: SlotPlan
+    selection: Selection
+    draft: DraftRow | None
+    reused: bool = False
+
+
+def plan_week(
+    gen: Generator,
+    anchor: date,
+    *,
+    force: bool = False,
+    progress=None,
+) -> list[SlotResult]:
+    """Maakt (of hergebruikt) de concepten voor één postweek en legt vast wat ervoor is gebruikt."""
+    planner = Planner(gen.settings.plan, gen.settings.facts, gen.content)
+    results: list[SlotResult] = []
+    for slot in slots_for_week(gen.settings.plan, week_start(anchor)):
+        existing = gen.content.draft(slot.date)
+        if existing and not force:
+            results.append(SlotResult(slot, _selection_stub(slot, existing), existing, reused=True))
+            continue
+        if existing:
+            gen.content.delete_draft(slot.date)
+        selection = planner.select(slot)
+        if selection.problem:
+            results.append(SlotResult(slot, selection, None))
+            continue
+        if progress:
+            progress(f"{slot.date} {slot.phase}: concept schrijven")
+        try:
+            payload = generate_draft(gen, selection)
+        except LLMError as exc:
+            selection.problem = f"geen concept: {exc}"
+            results.append(SlotResult(slot, selection, None))
+            continue
+        info = selection_info(selection)
+        gen.content.save_draft(
+            slot_date=slot.date,
+            phase=selection.phase,
+            fmt=selection.format,
+            persona=selection.persona,
+            fallback=selection.fallback,
+            review_passed=bool(payload["review"]["passed"]),
+            payload=payload,
+            selection=info,
+            usage=selection.usage(),
+        )
+        results.append(SlotResult(slot, selection, gen.content.draft(slot.date)))
+    return results
+
+
+def _selection_stub(slot: SlotPlan, row: DraftRow) -> Selection:
+    return Selection(slot=slot, phase=row.phase, format=row.format, persona=row.persona, fallback=row.fallback)
+
+
+def selection_info(selection: Selection) -> dict:
+    cluster = selection.cluster
+    return {
+        "theme": cluster.theme if cluster else "",
+        "segment": cluster.segment if cluster else "",
+        "cluster_id": cluster.id if cluster else "",
+        "summary": source_summary(selection),
+        "buy": (
+            {"kind": selection.buy.kind, "id": selection.buy.id, "label": selection.buy.label}
+            if selection.buy
+            else None
+        ),
+        "warm_cluster_id": selection.warm_cluster.id if selection.warm_cluster else "",
+        "trust_case": selection.trust_case.id if selection.trust_case else "",
+        "notes": list(selection.notes),
+        "rubric": selection.rubric,
+        "weekday": selection.slot.weekday,
+        "cycle_week": selection.slot.cycle_week,
+    }
+
+
+def source_summary(selection: Selection) -> str:
+    """De bron in woorden, zonder namen."""
+    if selection.cluster:
+        theme = THEME_NL.get(selection.cluster.theme, selection.cluster.theme)
+        return f"{selection.phase.capitalize()}, {theme}: {selection.cluster.summary()}"
+    if selection.buy:
+        names = {"news": "productnieuws", "case": "klantcase", "offer": "aanbod"}
+        return f"Buy, {names.get(selection.buy.kind, selection.buy.kind)}: {selection.buy.label}"
+    return selection.phase.capitalize()
+
+
+# --- één concept ---------------------------------------------------------------------------
+
+
+def generate_draft(gen: Generator, selection: Selection) -> dict:
+    system = gen.prompt(f"draft_{selection.phase}")
+    problems: list[str] = []
+    draft: dict = {}
+    for attempt in range(2):
+        user = build_user_message(gen, selection, problems)
+        try:
+            raw = ask_json(gen.llm, system, user, max_tokens=3500)
+        except LLMError as exc:
+            problems = [f"Het model gaf geen bruikbaar antwoord ({exc})."]
+            continue
+        draft = assemble(gen, selection, raw)
+        ctx = validation_context(gen, selection)
+        found = validate_schema({**draft, "review": {"passed": True, "issues": []}})
+        issues = validate_draft(draft, ctx)
+        errors = [*found, *[str(i) for i in blocking(issues)]]
+        warnings = [str(i) for i in issues if i.severity == "warning"]
+        review_issues: list[str] = []
+        # Is het al kapot, dan kost een LLM-review alleen geld. Alleen de laatste ronde krijgt hem altijd.
+        if not errors or attempt == 1:
+            review_issues = llm_review(gen, selection, draft, ctx)
+        problems = [*errors, *review_issues]
+        draft["review"] = {"passed": not problems, "issues": [*problems, *warnings]}
+        if not problems:
+            return draft
+    if not draft:
+        raise LLMError("; ".join(problems) or "geen concept gegenereerd")
+    return draft
+
+
+def build_link(gen: Generator, selection: Selection) -> str:
+    utm = gen.settings.plan.utm
+    source = selection.cluster.id if selection.cluster else (selection.buy.id if selection.buy else "slot")
+    query = urlencode(
+        {
+            "utm_source": utm.get("source", "linkedin"),
+            "utm_medium": utm.get("medium", "organic"),
+            "utm_campaign": f"{selection.phase}-{re.sub(r'[^a-z0-9]+', '-', str(source).lower()).strip('-')}",
+            "utm_content": selection.slot.date.isoformat(),
+        }
+    )
+    return f"{gen.settings.facts.website}/?{query}"
+
+
+def assemble(gen: Generator, selection: Selection, raw: dict) -> dict:
+    """Zet het antwoord van het model om in het vaste concept. Meta komt uit de planning, niet van het model."""
+    fmt = selection.format
+    post = str(raw.get("post_text") or "").replace("\r\n", "\n").strip()
+    slides = [
+        {"title": str(s.get("title") or "").strip(), "text": str(s.get("text") or "").strip()}
+        for s in (raw.get("carousel_slides") or [])
+        if isinstance(s, dict)
+    ]
+    poll = raw.get("poll") if isinstance(raw.get("poll"), dict) else None
+    chart = raw.get("chart") if isinstance(raw.get("chart"), dict) else None
+    comment = raw.get("first_comment")
+    comment = str(comment).replace("{LINK}", build_link(gen, selection)).strip() if comment else None
+    facts_used = [str(x) for x in (raw.get("facts_used") or []) if str(x).strip()]
+    for forced in _forced_facts(selection):
+        if forced not in facts_used:
+            facts_used.append(forced)
+    draft = {
+        "slot_date": selection.slot.date.isoformat(),
+        "phase": selection.phase,
+        "format": fmt,
+        "author_persona": selection.persona,
+        "hook": str(raw.get("hook") or "").strip(),
+        "post_text": post,
+        "carousel_slides": slides if fmt == "carousel" else [],
+        "poll": poll if fmt == "poll" else None,
+        "chart": chart if fmt == "chart" else None,
+        "cta": (str(raw.get("cta")).strip() if raw.get("cta") else ""),
+        "first_comment": comment or None,
+        "suggested_replies": [str(x).strip() for x in (raw.get("suggested_replies") or []) if str(x).strip()][:3],
+        "source_cluster_ids": [c.id for c in (selection.cluster, selection.warm_cluster) if c],
+        "facts_used": facts_used,
+        "placeholders": [],
+        "review": {"passed": False, "issues": []},
+    }
+    found: list[str] = []
+    for text in [*draft_texts(draft), draft["first_comment"] or "", *draft["suggested_replies"]]:
+        for match in PLACEHOLDER.findall(text):
+            if match not in found:
+                found.append(match)
+    draft["placeholders"] = found
+    return draft
+
+
+def _forced_facts(selection: Selection) -> list[str]:
+    ids: list[str] = []
+    if selection.buy:
+        prefix = {"news": "news", "case": "case", "offer": "offer"}[selection.buy.kind]
+        ids.append(f"{prefix}.{selection.buy.id}")
+    if selection.trust_case:
+        ids.append(f"case.{selection.trust_case.id}")
+    return ids
+
+
+def validation_context(gen: Generator, selection: Selection) -> ValidationContext:
+    facts = gen.settings.facts
+    clusters = [c for c in (selection.cluster, selection.warm_cluster) if c]
+    source_texts: list[str] = []
+    raw_texts: list[str] = []
+    authors: list[str] = []
+    for cluster in clusters:
+        source_texts.extend(gen.content.cluster_texts(cluster))
+        source_texts.extend(cluster.phrases)
+        for row in gen.content.cluster_signals(cluster):
+            raw_texts.append(f"{row['title']} {row['body']}")
+            if row["author"]:
+                authors.append(str(row["author"]))
+    news = None
+    news_ids: set[str] = set()
+    if selection.buy and selection.buy.kind == "news":
+        news = gen.content.news_item(int(selection.buy.id))
+        news_ids.add(f"news.{selection.buy.id}")
+    return ValidationContext(
+        facts=facts,
+        phase=selection.phase,
+        format=selection.format,
+        slot_year=selection.slot.date.year,
+        weekday=selection.slot.weekday,
+        known_cluster_ids={c.id for c in gen.content.clusters()},
+        source_texts=source_texts,
+        raw_texts=raw_texts,
+        author_names=authors,
+        news=news,
+        length=gen.settings.plan.length[selection.phase],
+        rubric=selection.rubric,
+        news_ids=news_ids,
+    )
+
+
+# --- prompts voor het model ----------------------------------------------------------------
+
+
+def build_user_message(gen: Generator, selection: Selection, problems: list[str]) -> str:
+    facts = gen.settings.facts
+    plan = gen.settings.plan
+    slot = selection.slot
+    lines: list[str] = [
+        f"Slot: {WEEKDAYS_NL[slot.weekday]} {slot.date.isoformat()}, fase {selection.phase}, format {selection.format}.",
+        f"Afzender (author_persona): {selection.persona}, dus {PERSONA_TEXT[selection.persona]}.",
+    ]
+    low, high = plan.length[selection.phase]
+    if selection.format == "text":
+        lines.append(f"Lengte van post_text: richtlijn {low} tot {high} tekens.")
+    if selection.rubric:
+        lines.append(f'Rubriek: "{selection.rubric}" (zie de regels).')
+    lines.append("")
+    lines.append("Feitenblad (id, tekst). Alleen hieruit en uit de bronnen hieronder mag je feiten halen:")
+    for fact_id, text in facts.fact_lines().items():
+        if fact_id.startswith("case.") and selection.phase != "buy" and not _is_trust_case(selection, fact_id):
+            lines.append(f"[{fact_id}] (case beschikbaar in het casebestand)")
+        else:
+            lines.append(f"[{fact_id}] {text}")
+    if not facts.public_numbers:
+        lines.append("Er zijn geen publieke rendements- of terugverdientijdcijfers. Noem er geen.")
+    if not facts.public_algorithm_notes:
+        lines.append("Er zijn geen publieke notities over algoritmes. Zeg niets over hoe de sturing rekent.")
+    lines.append("")
+    for label, cluster in (("Bron-cluster", selection.cluster), ("Warme vragen van prospects (Buy)", selection.warm_cluster)):
+        if cluster:
+            lines.extend(_cluster_block(gen, label, cluster))
+    if selection.cluster and selection.phase == "trust" and not selection.cluster.evidence_available:
+        lines.append(
+            "Er is geen bewijs om dit bezwaar stellig te beantwoorden. Maak er een vraag aan de doelgroep van "
+            "(format poll), zonder stellige claim."
+        )
+    if selection.trust_case:
+        lines.append(f"Casus voor de carrousel (alleen deze case): {_case_block(selection.trust_case)}")
+    if selection.buy:
+        lines.extend(_buy_block(gen, selection))
+    lines.append("")
+    lines.append("Eerste reactie: gebruik {LINK} voor de link met UTM-parameters, of zet first_comment op null.")
+    if problems:
+        lines.append("")
+        lines.append("De vorige versie werd afgekeurd. Herschrijf het concept en los dit op:")
+        lines.extend(f"- {problem}" for problem in problems)
+    return "\n".join(lines)
+
+
+def _is_trust_case(selection: Selection, fact_id: str) -> bool:
+    return bool(selection.trust_case and fact_id == f"case.{selection.trust_case.id}")
+
+
+def _cluster_block(gen: Generator, label: str, cluster: Cluster) -> list[str]:
+    lines = [
+        f"{label} {cluster.id}: {cluster.label}",
+        f"  fase {cluster.phase}, thema {cluster.theme}, segment {cluster.segment}, rol {cluster.role}",
+        f"  {cluster.frequency} keer gehoord in {len(cluster.sources)} bronnen, pijn {cluster.pain}, "
+        f"bewijs beschikbaar: {'ja' if cluster.evidence_available else 'nee'}",
+    ]
+    if cluster.phrases:
+        lines.append("  prospect_phrases: " + "; ".join(cluster.phrases))
+    for text in gen.content.cluster_texts(cluster, limit=6):
+        lines.append(f"  - {clip(text, 400)}")
+    return lines
+
+
+def _case_block(case) -> str:
+    return json.dumps(
+        {
+            "id": case.id,
+            "name": case.name,
+            "sector": case.sector or None,
+            "system": case.system or None,
+            "situation": case.situation or None,
+            "results": list(case.results),
+            "quote": case.quote or None,
+            "learnings": case.learnings or None,
+        },
+        ensure_ascii=False,
+    )
+
+
+def _buy_block(gen: Generator, selection: Selection) -> list[str]:
+    buy = selection.buy
+    facts = gen.settings.facts
+    if buy.kind == "case":
+        case = facts.case(buy.id)
+        return [
+            f"Buy-bron: klantcase {buy.id} (alleen deze case; ontbrekende velden worden [INVULLEN: ...]): "
+            f"{_case_block(case)}",
+            "Let op: kies de harde actie die bij een klantcase past (battery control scan of gesprek aanvragen).",
+        ]
+    if buy.kind == "offer":
+        offer = facts.offer(buy.id)
+        description = offer.description or "(nog geen beschrijving: gebruik [INVULLEN: ...])"
+        action = {"control_scan": "battery control scan", "partner": "partner worden"}.get(offer.id, "gesprek aanvragen")
+        return [
+            f"Buy-bron: aanbod {offer.id} ({offer.name}): {description}",
+            f"Gebruik als harde actie: {action}.",
+        ]
+    item = gen.content.news_item(int(buy.id))
+    return [
+        f"Buy-bron: productnieuws {buy.id}.",
+        f"  wat is er nieuw: {item.what}",
+        f"  sector: {item.sector or '(niet opgegeven)'}",
+        f"  uitkomst voor de klant: {item.outcome or '(niet opgegeven)'}",
+        f"  bewijs: {item.evidence or '(geen)'}",
+        f"  gewenste actie: {item.action or '(niet opgegeven: kies uit battery control scan, gesprek aanvragen, partner worden)'}",
+    ]
+
+
+def llm_review(gen: Generator, selection: Selection, draft: dict, ctx: ValidationContext) -> list[str]:
+    system = gen.prompt("review")
+    body = {key: value for key, value in draft.items() if key != "review"}
+    facts = "\n".join(f"[{k}] {v}" for k, v in gen.settings.facts.fact_lines().items())
+    parts = [f"Fase: {selection.phase}", f"Format: {selection.format}", "", "Feitenblad:", facts, ""]
+    if ctx.source_texts:
+        parts.append("Bron (geanonimiseerd):")
+        parts.extend(f"- {clip(text, 300)}" for text in ctx.source_texts[:10])
+        parts.append("")
+    if ctx.news:
+        parts.append(f"Nieuwsitem: {ctx.news.text()}")
+        parts.append("")
+    parts.append("Concept:")
+    parts.append(json.dumps(body, ensure_ascii=False, indent=1))
+    try:
+        data = ask_json(gen.llm, system, "\n".join(parts), max_tokens=900)
+    except LLMError:
+        return ["De review kon niet draaien. Controleer dit concept zelf."]
+    if data.get("passed") is True:
+        return []
+    issues = [str(item).strip() for item in (data.get("issues") or []) if str(item).strip()]
+    return issues or ["De review keurde het concept af zonder toelichting."]

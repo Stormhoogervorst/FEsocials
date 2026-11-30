@@ -1,0 +1,47 @@
+timezone: Europe/Amsterdam
+posts_per_week: 3            # 2 of 3
+cycle_start_date: 2026-12-01 # moet een dinsdag zijn; bepaalt in welke cyclusweek we zitten
+slots:
+  tue: discover
+  thu: trust
+  fri: flex                  # volgt flex_pattern_by_cycle_week
+flex_pattern_by_cycle_week: [buy, buy, discover, buy]
+buy_pool: [product_news, cases, offers]
+targets_per_cycle: {discover: 5, trust: 4, buy: 3}
+two_per_week:                # als posts_per_week = 2
+  tue: discover
+  thu: trust                 # in cyclusweek 4 wordt dit buy
+  thu_buy_in_cycle_week: 4
+
+rotation:
+  cluster_weeks: 6           # een cluster niet opnieuw binnen zoveel weken ...
+  growth_factor: 1.5         # ... tenzij de frequentie minstens zoveel keer zo hoog is
+  growth_min_extra: 3        # ... en er minstens zoveel items bij zijn gekomen
+  buy_weeks: 8               # dezelfde case of hetzelfde aanbod niet binnen zoveel weken opnieuw in Buy
+
+personas:                    # author_persona per fase: directie, sales_partner, techniek, bedrijfspagina
+  discover: directie
+  trust: sales_partner
+  buy: bedrijfspagina
+  theme_overrides:           # uitleg over sturing en algoritme komt van techniek
+    techniek_veiligheid: techniek
+
+formats:                     # toegestane formats per fase, in rotatievolgorde
+  discover: [carousel, text, chart, poll]
+  trust: [text]
+  buy: [text]
+
+length:                      # richtlijn in tekens voor post_text (waarschuwing, geen afkeuring)
+  discover: [800, 1500]
+  trust: [800, 1500]
+  buy: [400, 1200]
+
+utm:
+  source: linkedin
+  medium: organic
+
+llm:
+  provider: anthropic        # sleutel: ANTHROPIC_API_KEY of data/anthropic_key.txt
+  model: ""                  # of zet LLM_MODEL in de omgeving
+  max_tokens: 3000
+  temperature: 0.7

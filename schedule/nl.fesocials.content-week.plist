@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Maandag 09:00: weekoverzicht met de concepten voor dinsdag, donderdag en vrijdag.
+       Staat op het testkanaal. Zet --channel op live als je tevreden bent. -->
+  <key>Label</key>
+  <string>nl.fesocials.content-week</string>
+  <key>WorkingDirectory</key>
+  <string>/Users/stormhoogervorst/projecten/FEsocials-1</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/stormhoogervorst/projecten/FEsocials-1/.venv/bin/python</string>
+    <string>-m</string>
+    <string>fesocials</string>
+    <string>content</string>
+    <string>deliver</string>
+    <string>--kind</string>
+    <string>week</string>
+    <string>--channel</string>
+    <string>test</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Weekday</key>
+    <integer>1</integer>
+    <key>Hour</key>
+    <integer>9</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/Users/stormhoogervorst/projecten/FEsocials-1/data/content.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/stormhoogervorst/projecten/FEsocials-1/data/content.log</string>
+</dict>
+</plist>

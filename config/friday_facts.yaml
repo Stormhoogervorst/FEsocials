@@ -1,0 +1,38 @@
+# Het feitenblad. De generator haalt uitsluitend hieruit feiten (plus config/friday_cases.yaml
+# en productnieuws). Wat hier niet staat, mag niet als feit in een post.
+company:
+  name: Friday Energy
+  website: https://fridayenergy.nl
+  positioning: "Hardware, sturing en markttoegang van één partij, voor bedrijven die niet op het net willen wachten."
+  tone: "Direct, pragmatisch, informeel Nederlands (je). Energie als middel, niet als doel."
+  recognitions:
+    - "Congestion Service Provider voor TenneT"
+    - "Smart Storage Award 2022"
+products:
+  - id: battery
+    name: Friday Battery
+    summary: "Modulair batterijsysteem dat meegroeit met de behoefte van de klant."
+  - id: flex
+    name: Friday Flex
+    summary: "Sturingssoftware die opwek, verbruik en opslag coördineert en opbrengsten uit meerdere energiemarkten combineert."
+  - id: access
+    name: Friday Access
+    summary: "Directe markttoegang via een eigen energielabel, zonder tussenpersoon, met maandelijkse uitbetaling."
+  - id: charge
+    name: Friday Charge
+    summary: "Totaalpakket voor laadinfrastructuur: advies, batterijen, sturing, levering en facturatie bij één partij."
+sectors: [landbouw, industrie_grootverbruik, commercieel_vastgoed, zon_en_windparken, transport_logistiek]
+approved_claims:
+  - "Met peak shaving komt netcapaciteit vrij, ondanks netcongestie."
+  - "Rendement van zon- en windopwek kan verbeteren in markten met negatieve prijzen of stijgende onbalanskosten."
+  - "Slimme sturing laadt op bij lage prijzen en verkoopt bij hoge prijzen, en beheert pieken binnen de aansluitcapaciteit."
+cases: "zie config/friday_cases.yaml"   # alle cases worden zelf aangeleverd; alles in dat bestand mag gebruikt worden
+offers:
+  - {id: control_scan, name: "Battery control scan", description: ""}        # beschrijving invullen
+  - {id: partner, name: "Partnerprogramma (Voor partners)", description: ""}  # beschrijving invullen
+ctas:
+  discover: "open vraag aan de lezer"
+  trust: "Wil je weten hoe dit bij jouw situatie uitpakt? Stuur me een bericht."
+  buy: ["battery control scan", "gesprek aanvragen", "partner worden"]
+public_numbers: []            # rendement, terugverdientijd en dergelijke: leeg tot het wordt ingevuld
+public_algorithm_notes: []    # wat publiek gezegd mag worden over sturing en algoritmes: leeg tot het wordt ingevuld

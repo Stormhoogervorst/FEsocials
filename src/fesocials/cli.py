@@ -54,6 +54,10 @@ def main(argv: list[str] | None = None) -> int:
     slack.add_argument("--days", type=int, help="Venster in dagen")
     slack.set_defaults(func=cmd_slack)
 
+    from fesocials.content.commands import register
+
+    register(commands)
+
     args = parser.parse_args(argv)
     if getattr(args, "days", None) is not None and args.days < 1:
         print("--days moet minstens 1 zijn.")

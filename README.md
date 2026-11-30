@@ -59,6 +59,41 @@ De webhook is een adres dat Slack je geeft. Plak die URL op één regel in `data
 
 In het kanaal komt eerst een kop met het aantal posts. Daarna één bericht per post: de tekst in een blok dat je kunt kopiëren, en daaronder de bron.
 
+## Postconcepten voor Friday Energy (Discover, Trust, Buy)
+
+Uit de verzamelde input maakt `fesocials content` drie LinkedIn-concepten per week: dinsdag Discover, donderdag Trust, vrijdag Buy (of Discover in cyclusweek 3). Ze komen via Slack bij je binnen. Er wordt nooit gepost, ook niet als concept via de LinkedIn-API.
+
+Instellingen, allemaal in `config/`:
+
+- `friday_facts.yaml`: het feitenblad. Alleen hieruit (en uit cases en productnieuws) mogen feiten in een post. `public_numbers` en `public_algorithm_notes` zijn leeg: zolang ze leeg zijn komt er geen rendementscijfer en geen uitleg over de sturing in een post. Vul de beschrijvingen van `control_scan` en `partner` aan.
+- `friday_cases.yaml`: alle cases. Vul `sector`, `situation`, `results`, `quote` en `learnings` aan. Wat ontbreekt wordt een `[INVULLEN: ...]`-placeholder in het concept en nooit een verzonnen detail.
+- `content_plan.yaml`: ritme (2 of 3 per week), cyclus (`cycle_start_date`, een dinsdag), rotatie, afzenders, lengte en UTM.
+- `prompts/`: `classify.md`, `cluster.md`, `draft_discover.md`, `draft_trust.md`, `draft_buy.md` en `review.md`. Stuur ze bij zonder code te wijzigen.
+
+Het model is Anthropic (Messages API). Geef de sleutel via `ANTHROPIC_API_KEY` of op één regel in `data/anthropic_key.txt`, en het model via `LLM_MODEL` of `llm.model` in `content_plan.yaml`. Launchd-taken lezen je shell niet, dus daar werkt het bestand of `llm.model`. Sleutels staan niet in de repo.
+
+```bash
+fesocials content add "tekst uit een salesgesprek" --source salesgesprek   # eigen input, zonder namen
+fesocials content news add --what "..." --sector landbouw --outcome "..." --action "gesprek aanvragen"
+fesocials content refresh              # classificeren en clusteren
+fesocials content clusters --top 5     # beste clusters per fase
+fesocials content plan --dry-run       # een week, zonder opslaan en zonder Slack
+fesocials content plan --week-of 2026-12-15 --dry-run
+fesocials content deliver --kind week --channel test
+fesocials content deliver --kind day  --channel test
+```
+
+Hoe het werkt:
+
+1. Elk item wordt eerst ontdaan van mailadressen, links, telefoonnummers en gebruikersnamen. Daarna anonimiseert en classificeert het model het (segment, rol, fase, thema, emotie, pijn 1 tot 3, bewijs ja of nee, `prospect_phrases`). Alleen de geanonimiseerde tekst wordt gebruikt om te schrijven.
+2. Vergelijkbare items vormen een cluster. `priority` is frequentie maal pijn (gemiddelde pijn van het cluster). Een gebruikt cluster rust zes weken, tenzij de frequentie sterk is gestegen. Een Trust-cluster zonder bewijs wordt een poll.
+3. Per slot kiest de planner het hoogste vrije cluster in de fase, met spreiding van thema en sector. Een Buy-slot put uit productnieuws, daarna cases en aanbod (dezelfde case niet binnen acht weken in Buy). Is de pool leeg, dan volgt de fase die het verst onder zijn target zit en staat in Slack dat het een fallback is.
+4. Het concept gaat door deterministische validators (getallen, links, markdown, emoji, hashtags, cases en namen, citaten uit de input, actie bij de fase) en een tweede LLM-review. Faalt het, dan volgt één keer opnieuw met de problemen als instructie. Faalt het weer, dan staat het concept met `review.passed = false` en de problemen zichtbaar in Slack.
+
+Slack: maandag 09:00 het weekoverzicht, op postdagen 08:00 het concept (de tekst in een eigen bericht zonder opmaak), en daaronder slides of poll, het voorstel voor de eerste reactie en voorbereide antwoorden. `--channel test` (standaard) gebruikt `data/slack_webhook_test.txt` of `SLACK_WEBHOOK_URL_TEST` en valt nooit terug op het echte kanaal. Voor het echte kanaal gebruik je `--channel live` en de bestaande webhook.
+
+De taken staan in `schedule/nl.fesocials.content-week.plist` en `schedule/nl.fesocials.content-day.plist`, op het testkanaal. Installeren zoals de dagelijkse taak hierboven, na het zetten van sleutel, model en testwebhook. Zet `--channel` op `live` als je tevreden bent.
+
 ## Onderwerp toevoegen
 
 Kopieer een blok onder `topics` in `config.yaml`. `queries` zijn de zoekopdrachten. `watchwords` zijn de woorden die de brief telt. Een `frame` wordt alleen een haak als minstens één woord uit `match` echt in de teksten staat.

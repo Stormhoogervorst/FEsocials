@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Dinsdag, donderdag en vrijdag 08:00: het concept van de dag met eerste reactie en antwoorden.
+       Staat op het testkanaal. Zet --channel op live als je tevreden bent. -->
+  <key>Label</key>
+  <string>nl.fesocials.content-day</string>
+  <key>WorkingDirectory</key>
+  <string>/Users/stormhoogervorst/projecten/FEsocials-1</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/stormhoogervorst/projecten/FEsocials-1/.venv/bin/python</string>
+    <string>-m</string>
+    <string>fesocials</string>
+    <string>content</string>
+    <string>deliver</string>
+    <string>--kind</string>
+    <string>day</string>
+    <string>--channel</string>
+    <string>test</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <array>
+    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
+    <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>8</integer><key>Minute</key><integer>0</integer></dict>
+  </array>
+  <key>StandardOutPath</key>
+  <string>/Users/stormhoogervorst/projecten/FEsocials-1/data/content.log</string>
+  <key>StandardErrorPath</key>
+  <string>/Users/stormhoogervorst/projecten/FEsocials-1/data/content.log</string>
+</dict>
+</plist>
