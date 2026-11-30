@@ -16,6 +16,8 @@ from fesocials.content.validators import (
     PLACEHOLDER,
     ValidationContext,
     blocking,
+    hard,
+    hard_review,
     draft_texts,
     validate_draft,
 )
@@ -55,6 +57,7 @@ class Generator:
     content: ContentStore
     llm: LLM  # indelen en clusteren
     writer: LLM | None = None  # schrijven en controleren; zonder writer doet llm alles
+    knowledge: str = ""  # de kennisbundel (canon en werkwijze), vaste context bij schrijven en review
 
     @property
     def pen(self) -> LLM:
@@ -213,7 +216,7 @@ def generate_draft(gen: Generator, selection: Selection) -> dict:
     for attempt in range(attempts):
         user = build_user_message(gen, selection, problems)
         try:
-            raw = ask_json(gen.pen, system, user, max_tokens=6000)
+            raw = ask_json(gen.pen, system, user, max_tokens=6000, context=gen.knowledge)
         except LLMError as exc:
             problems = [f"Het model gaf geen bruikbaar antwoord ({exc})."]
             continue
@@ -221,14 +224,18 @@ def generate_draft(gen: Generator, selection: Selection) -> dict:
         ctx = validation_context(gen, selection)
         found = validate_schema({**draft, "review": {"passed": True, "issues": []}})
         issues = validate_draft(draft, ctx)
-        errors = [*found, *[str(i) for i in blocking(issues)]]
-        warnings = [str(i) for i in issues if i.severity == "warning"]
+        # Alleen harde regels (feiten, privacy, doelgroep, bestaand aanbod, herhaling) keuren af.
+        # Zachte punten (toon, opbouw, lengte, opmaak) gaan als notitie mee: de redactie leest zelf na.
+        errors = [*found, *[str(i) for i in hard(issues)]]
+        soft = [str(i) for i in issues if i not in hard(issues)]
         review_issues: list[str] = []
         # Is het al kapot, dan kost een LLM-review alleen geld. Alleen de laatste ronde krijgt hem altijd.
         if not errors or attempt == attempts - 1:
             review_issues = llm_review(gen, selection, draft, ctx)
-        problems = [*errors, *review_issues]
-        draft["review"] = {"passed": not problems, "issues": [*problems, *warnings]}
+        review_hard = hard_review(review_issues)
+        problems = [*errors, *review_hard]
+        notes = [*soft, *[i for i in review_issues if i not in review_hard]]
+        draft["review"] = {"passed": not problems, "issues": [*problems, *notes]}
         if not problems:
             return draft
     if not draft:
@@ -236,10 +243,28 @@ def generate_draft(gen: Generator, selection: Selection) -> dict:
     return draft
 
 
+SIGNATURE = "Volle stroom vooruit."
+
+
+def with_signature(post: str) -> str:
+    """De merksignatuur precies één keer, als losse slotregel; alleen de hashtags staan eronder."""
+    lines = [line for line in post.split("\n") if line.strip().rstrip(".").lower() != SIGNATURE.rstrip(".").lower()]
+    while lines and not lines[-1].strip():
+        lines.pop()
+    hashtags: list[str] = []
+    if lines and re.fullmatch(r"(#[\w-]+\s*)+", lines[-1].strip()):
+        hashtags = [lines.pop().strip()]
+        while lines and not lines[-1].strip():
+            lines.pop()
+    if not lines:
+        return post
+    return "\n".join([*lines, "", SIGNATURE, *hashtags])
+
+
 def assemble(gen: Generator, selection: Selection, raw: dict) -> dict:
     """Zet het antwoord van het model om in het vaste concept. Meta komt uit de planning, niet van het model."""
     fmt = selection.format
-    post = str(raw.get("post_text") or "").replace("\r\n", "\n").strip()
+    post = with_signature(str(raw.get("post_text") or "").replace("\r\n", "\n").strip())
     slides = [
         {"title": str(s.get("title") or "").strip(), "text": str(s.get("text") or "").strip()}
         for s in (raw.get("carousel_slides") or [])
@@ -482,7 +507,7 @@ def llm_review(gen: Generator, selection: Selection, draft: dict, ctx: Validatio
     parts.append("Concept:")
     parts.append(json.dumps(body, ensure_ascii=False, indent=1))
     try:
-        data = ask_json(gen.pen, system, "\n".join(parts), max_tokens=3000)
+        data = ask_json(gen.pen, system, "\n".join(parts), max_tokens=3000, context=gen.knowledge)
     except LLMError:
         return ["De review kon niet draaien. Controleer dit concept zelf."]
     if data.get("passed") is True:

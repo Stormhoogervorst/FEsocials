@@ -9,6 +9,7 @@ from fesocials.content.classify import classify_pending, cluster_pending
 from fesocials.content.deliver import day_messages, posts_messages, week_messages
 from fesocials.content.feedback import engagement, learn, make_reader, stats_lines, sync_feedback
 from fesocials.content.generate import Generator, SlotResult, plan_week
+from fesocials.content.knowledge import load_knowledge
 from fesocials.content.llm import LLMError, make_llm
 from fesocials.content.planner import week_start
 from fesocials.content.prompts import load_prompt
@@ -109,7 +110,13 @@ def _generator(config: AppConfig, content: ContentStore) -> Generator:
         writer = make_llm(config.root, settings.plan.llm, role="writer")
     except ConfigError as exc:
         raise SystemExit(str(exc)) from exc
-    return Generator(config.root, settings, content, llm, writer)
+    try:
+        knowledge = load_knowledge(config.root, settings.plan.knowledge)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    if not knowledge:
+        print("Let op: geen kennisbundel gevonden (data/kennisbundel.md); de posts worden zonder canon geschreven.")
+    return Generator(config.root, settings, content, llm, writer, knowledge)
 
 
 def _refresh(gen: Generator, limit: int) -> None:

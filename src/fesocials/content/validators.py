@@ -311,8 +311,6 @@ def validate_draft(draft: dict, ctx: ValidationContext) -> list[Issue]:
 
 def _check_action(draft: dict, ctx: ValidationContext, post: str) -> list[Issue]:
     issues: list[Issue] = []
-    lines = _lines(post)
-    last = lines[-1] if lines else ""
     cta = str(draft.get("cta") or "").strip()
     present = [name for name, pattern in _HARD_ACTIONS.items() if pattern.search(post)]
     nonexistent = sorted({m.group(0).strip().lower() for m in _NONEXISTENT.finditer(f"{post}\n{cta}")})
@@ -324,18 +322,10 @@ def _check_action(draft: dict, ctx: ValidationContext, post: str) -> list[Issue]
                 "Gebruik alleen acties en aanbod uit het feitenblad.",
             )
         )
-    if ctx.phase == "discover":
-        if cta:
-            issues.append(Issue("cta", "Een Discover-post heeft geen call-to-action, alleen een open vraag."))
-        if present or _SOFT_ACTION.search(post):
-            issues.append(Issue("cta", "Een Discover-post bevat een actie of verkoop. Sluit af met een open vraag."))
-        if not last.endswith("?"):
-            issues.append(Issue("cta", "Een Discover-post sluit af met een open vraag."))
-    elif ctx.phase == "trust":
-        if present:
-            issues.append(Issue("cta", "Een Trust-post gebruikt alleen de zachte actie, geen harde actie."))
-        if _flat(SOFT_CTA) not in _flat(post) or _flat(last) != _flat(SOFT_CTA):
-            issues.append(Issue("cta", f"Een Trust-post eindigt met precies: '{SOFT_CTA}'"))
+    # Werkwijze LinkedIn: een marktpost of bezwaar-post sluit op betekenis, zonder conversie-actie.
+    if ctx.phase in ("discover", "trust"):
+        if cta or present or _SOFT_ACTION.search(post):
+            issues.append(Issue("cta", f"Een {ctx.phase.capitalize()}-post sluit op betekenis, zonder actie of verkoop."))
     elif ctx.phase == "buy":
         if len(present) != 1:
             issues.append(
@@ -377,8 +367,13 @@ _LABEL = re.compile(
 )
 
 
+_DASH = re.compile(r"\s[–—]\s|[–—]")
+
+
 def _check_voice(body: str) -> list[Issue]:
     issues: list[Issue] = []
+    if _DASH.search(body):
+        issues.append(Issue("dash", "Gedachtestreepjes (– of —) in de tekst. Herschrijf die zinnen zonder streepje."))
     consumer = sorted({m.group(0).lower() for m in _CONSUMER.finditer(body)})
     if consumer:
         issues.append(
@@ -439,6 +434,43 @@ def _copies_source(text: str, raw_texts: list[str], size: int = 7) -> bool:
             if tuple(source[i : i + size]) in grams:
                 return True
     return False
+
+
+# Harde regels: hierop wordt een post afgekeurd. Feiten, privacy, doelgroep, bestaand aanbod en herhaling.
+# Al het andere (toon, opbouw, actie, lengte, opmaak) is zacht: dat leest de redactie zelf na.
+HARD_CODES = {
+    "number",
+    "rendement_number",
+    "unknown_case",
+    "unknown_fact",
+    "unknown_name",
+    "delivery",
+    "algorithm",
+    "handle",
+    "author_name",
+    "quote",
+    "consumer",
+    "nonexistent",
+    "meta",
+    "repeat",
+    "dash",
+}
+# Punten uit prompts/review.md die hard zijn: 5 feiten, 7 privacy, 9 zakelijk, 10 bron, 12 bestaand aanbod.
+HARD_REVIEW_POINTS = {5, 7, 9, 10, 12}
+
+
+def hard(issues: list[Issue]) -> list[Issue]:
+    return [issue for issue in issues if issue.severity == "error" and issue.code in HARD_CODES]
+
+
+def hard_review(issues: list[str]) -> list[str]:
+    """Review-opmerkingen over een hard punt. Een opmerking zonder puntnummer telt als zacht."""
+    out = []
+    for issue in issues:
+        match = re.match(r"\s*(?:punt\s*)?(\d+)\b", issue, re.IGNORECASE)
+        if match and int(match.group(1)) in HARD_REVIEW_POINTS:
+            out.append(issue)
+    return out
 
 
 def blocking(issues: list[Issue]) -> list[Issue]:

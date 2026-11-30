@@ -140,6 +140,7 @@ class PlanConfig:
     length: dict[str, tuple[int, int]]
     utm: dict[str, str]
     llm: dict = field(default_factory=dict)
+    knowledge: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -304,4 +305,5 @@ def load_plan(path: Path) -> PlanConfig:
         length=length,
         utm={str(k): str(v) for k, v in (raw.get("utm") or {}).items()},
         llm=raw.get("llm") or {},
+        knowledge=raw.get("knowledge") or {},
     )

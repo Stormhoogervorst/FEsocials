@@ -19,6 +19,7 @@ class LLM(Protocol):
     """Alles wat een systeemprompt en een gebruikersbericht kan omzetten in tekst."""
 
     def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str: ...
+    # Optioneel: complete(..., context=str) zet een vaste, gecachte context vóór de systeemprompt.
 
 
 _API = "https://api.anthropic.com/v1/messages"
@@ -44,11 +45,17 @@ class AnthropicLLM:
         self._timeout = timeout
         self._min_tokens = min_tokens  # ondergrens: een model dat meer nadenkt, krijgt nooit minder dan dit
 
-    def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
+    def complete(self, system: str, user: str, *, max_tokens: int | None = None, context: str = "") -> str:
+        # De kennisbundel is groot en bij elke aanroep gelijk: als eerste blok, gecachet, zodat herhaalde
+        # aanroepen binnen een run alleen de cache lezen.
+        blocks = []
+        if context:
+            blocks.append({"type": "text", "text": context, "cache_control": {"type": "ephemeral"}})
+        blocks.append({"type": "text", "text": system})
         payload = {
             "model": self.model,
             "max_tokens": max(max_tokens or self._max_tokens, self._min_tokens),
-            "system": system,
+            "system": blocks,
             "messages": [{"role": "user", "content": user}],
         }
         # Nieuwere modellen weigeren `temperature`. Alleen meesturen als het expliciet is ingesteld.
@@ -160,12 +167,15 @@ def parse_json(text: str) -> dict:
     raise LLMError("geen JSON in het antwoord van het model")
 
 
-def ask_json(llm: LLM, system: str, user: str, *, max_tokens: int | None = None, tries: int = 2) -> dict:
+def ask_json(
+    llm: LLM, system: str, user: str, *, max_tokens: int | None = None, tries: int = 2, context: str = ""
+) -> dict:
     """Vraagt om JSON en probeert één keer opnieuw als het antwoord er niet in zit."""
     last: Exception | None = None
+    extra = {"context": context} if context else {}
     for _ in range(tries):
         try:
-            return parse_json(llm.complete(system, user, max_tokens=max_tokens))
+            return parse_json(llm.complete(system, user, max_tokens=max_tokens, **extra))
         except LLMError as exc:
             last = exc
     raise LLMError(str(last))
