@@ -446,12 +446,12 @@ def _buy_block(gen: Generator, selection: Selection) -> list[str]:
         return [
             f"Buy-bron: klantcase {buy.id} (alleen deze case; ontbrekende velden worden [INVULLEN: ...]): "
             f"{_case_block(case)}",
-            "Let op: kies de harde actie die bij een klantcase past (battery control scan of gesprek aanvragen).",
+            "Gebruik als harde actie: gesprek aanvragen (bijvoorbeeld \"Plan een gesprek\").",
         ]
     if buy.kind == "offer":
         offer = facts.offer(buy.id)
         description = offer.description or "(nog geen beschrijving: gebruik [INVULLEN: ...])"
-        action = {"control_scan": "battery control scan", "partner": "partner worden"}.get(offer.id, "gesprek aanvragen")
+        action = {"partner": "partner worden"}.get(offer.id, "gesprek aanvragen")
         return [
             f"Buy-bron: aanbod {offer.id} ({offer.name}): {description}",
             f"Gebruik als harde actie: {action}.",
@@ -463,7 +463,7 @@ def _buy_block(gen: Generator, selection: Selection) -> list[str]:
         f"  sector: {item.sector or '(niet opgegeven)'}",
         f"  uitkomst voor de klant: {item.outcome or '(niet opgegeven)'}",
         f"  bewijs: {item.evidence or '(geen)'}",
-        f"  gewenste actie: {item.action or '(niet opgegeven: kies uit battery control scan, gesprek aanvragen, partner worden)'}",
+        f"  gewenste actie: {item.action or '(niet opgegeven: kies uit gesprek aanvragen of partner worden)'}",
     ]
 
 

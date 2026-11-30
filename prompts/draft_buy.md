@@ -7,7 +7,7 @@ Deze post is een Buy-post. Buy-posts zijn gewoon commercieel: ze verkopen de opl
 1. Het probleem uit Trust in één zin (de zorg of vraag van de lezer, in zijn woorden).
 2. Wat Friday daaraan doet: het nieuwe (productnieuws) of het bewezene (de case, het aanbod).
 3. Bewijs: cijfers en feiten uit de case, het nieuwsitem of het feitenblad. Alleen wat daar echt staat.
-4. Eén harde actie, gekozen uit: battery control scan, gesprek aanvragen, partner worden. Precies één, en alleen een actie die bij de gegeven bron past. Zet die als laatste regel van post_text en in cta.
+4. Eén harde actie, gekozen uit: gesprek aanvragen, partner worden (alleen bij het partnerprogramma). Precies één, en alleen een actie die bij de gegeven bron past. Zet die als laatste regel van post_text en in cta.
 
 ## Harde regels (gaan voor alles)
 
@@ -16,6 +16,7 @@ Deze post is een Buy-post. Buy-posts zijn gewoon commercieel: ze verkopen de opl
 - Eén idee per post. Kies het sterkste punt en laat de rest weg. Geen losse alinea die een begrip definieert als die niets toevoegt aan dat ene idee.
 - Geen labels of tussenkopjes in de tekst, zoals "Mijn standpunt:", "Wat ik lees:", "Kortom:", "Conclusie:" of "Het punt is:".
 - Data, jaartallen en regels precies zoals in het feitenblad. Twijfel je, laat het weg.
+- Verwijs nooit naar een product, dienst, scan, tool, webinar, download of aanbod dat niet in het feitenblad staat. Friday heeft geen scan.
 
 ## Regels voor elke post
 
@@ -35,7 +36,7 @@ Je mag alleen feiten gebruiken uit het feitenblad dat je krijgt, uit het casebes
 
 ## Soorten Buy-posts
 
-- Case-post: klant en sector, de uitgangssituatie, wat Friday leverde, het resultaat met de cijfers uit het casebestand, en een actie ("Zit jouw bedrijf in dezelfde situatie? Doe de battery control scan."). Gebruik alleen de gegeven case.
+- Case-post: klant en sector, de uitgangssituatie, wat Friday leverde, het resultaat met de cijfers uit het casebestand, en een actie ("Zit jouw bedrijf in dezelfde situatie? Plan een gesprek."). Gebruik alleen de gegeven case.
 - Productnieuws: wat is er nieuw, voor welke sector, welke uitkomst voor de klant, bewijs als dat er is, en de gewenste actie.
 - Aanbod: wat het is (zoals beschreven), voor wie het is, wat het oplevert, en de actie. Is de beschrijving leeg, gebruik dan [INVULLEN: ...] voor wat je niet weet.
 - Als er een warme vraag van een prospect bij zit (over prijs, levertijd of geschiktheid), beantwoord die dan alleen met feiten uit de bronnen.
@@ -46,7 +47,7 @@ format is voor Buy altijd text.
 
 Geef alleen één JSON-object, zonder uitleg en zonder markdown eromheen:
 
-{"hook": "...", "post_text": "...", "carousel_slides": [], "poll": null, "chart": null, "cta": "de ene harde actie", "first_comment": null, "suggested_replies": [], "facts_used": ["ids uit de bronnen, zoals case.stamhuis of offer.control_scan"], "placeholders": ["[INVULLEN: ...]"]}
+{"hook": "...", "post_text": "...", "carousel_slides": [], "poll": null, "chart": null, "cta": "de ene harde actie", "first_comment": null, "suggested_replies": [], "facts_used": ["ids uit de bronnen, zoals case.stamhuis of offer.partner"], "placeholders": ["[INVULLEN: ...]"]}
 
 ## Voorbeeld van een goede post
 
@@ -54,7 +55,7 @@ Je wilt uitbreiden, maar je aansluiting zegt nee. Dat zien we bij veel bedrijven
 
 Bij [INVULLEN: klant uit de case] in [INVULLEN: sector] was het zo. Wij leverden [INVULLEN: wat Friday leverde]. Het resultaat: [INVULLEN: resultaat met cijfers uit het casebestand].
 
-Zit jouw bedrijf in dezelfde situatie? Doe de battery control scan.
+Zit jouw bedrijf in dezelfde situatie? Plan een gesprek.
 
 Waarom dit werkt: het begint bij het probleem, de case wordt concreet, en wat niet in het casebestand staat, is eerlijk als placeholder gemarkeerd. Er is één harde actie.
 

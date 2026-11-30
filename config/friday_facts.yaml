@@ -28,12 +28,11 @@ approved_claims:
   - "Slimme sturing laadt op bij lage prijzen en verkoopt bij hoge prijzen, en beheert pieken binnen de aansluitcapaciteit."
   - "De salderingsregeling stopt per 1 januari 2027. Dat raakt kleinverbruik (huishoudens en kleine bedrijven), niet grootverbruik."   # Feitenlijst v1.14, Rijksoverheid.nl
 cases: "zie config/friday_cases.yaml"   # alle cases worden zelf aangeleverd; alles in dat bestand mag gebruikt worden
-offers:
-  - {id: control_scan, name: "Battery control scan", description: ""}        # beschrijving invullen
+offers:   # alleen aanbod dat Friday echt heeft; verwijs nooit naar iets dat hier niet staat
   - {id: partner, name: "Partnerprogramma (Voor partners)", description: ""}  # beschrijving invullen
 ctas:
   discover: "open vraag aan de lezer"
   trust: "Wil je weten hoe dit bij jouw situatie uitpakt? Stuur me een bericht."
-  buy: ["battery control scan", "gesprek aanvragen", "partner worden"]
+  buy: ["gesprek aanvragen", "partner worden"]   # alleen acties die echt bestaan; er is geen scan
 public_numbers: []            # rendement, terugverdientijd en dergelijke: leeg tot het wordt ingevuld
 public_algorithm_notes: []    # wat publiek gezegd mag worden over sturing en algoritmes: leeg tot het wordt ingevuld

@@ -264,7 +264,7 @@ def good_text(phase="trust", **override):
     posts = {
         "discover": "Je uitbreiding ligt klaar, maar je aansluiting zegt nee.\n\nDat is netcongestie, gewoon uitgelegd.\n\nWaar loop jij tegenaan?",
         "trust": f"Wat als de prijzen tegenvallen en ik vastzit?\n\nEen eerlijk antwoord: een batterij is geen garantie.\n\n{SOFT_CTA}",
-        "buy": "Wachten op je aansluiting kost je tijd.\n\nBij een klant ging het zo. Doe de battery control scan.",
+        "buy": "Wachten op je aansluiting kost je tijd.\n\nBij een klant ging het zo. Plan een gesprek.",
     }
     hook = posts[phase].split("\n")[0]
     draft = {
@@ -277,7 +277,7 @@ def good_text(phase="trust", **override):
         "carousel_slides": [],
         "poll": None,
         "chart": None,
-        "cta": {"discover": "", "trust": SOFT_CTA, "buy": "battery control scan"}[phase],
+        "cta": {"discover": "", "trust": SOFT_CTA, "buy": "gesprek aanvragen"}[phase],
         "first_comment": None,
         "suggested_replies": ["a", "b", "c"],
         "source_cluster_ids": ["c0001"],
@@ -370,13 +370,13 @@ class ValidatorTests(unittest.TestCase):
     def test_actions_must_fit_the_phase(self):
         self.assertIn("cta", codes(good_text("discover", cta="Neem contact op"), context("discover")))
         discover = good_text("discover")
-        discover["post_text"] += "\nDoe de battery control scan."
+        discover["post_text"] += "\nPlan een gesprek."
         self.assertIn("cta", codes(discover, context("discover")))
         trust = good_text("trust")
         trust["post_text"] = trust["post_text"].replace(SOFT_CTA, "Plan een gesprek.")
         self.assertIn("cta", codes(trust, context("trust")))
         none = good_text("buy")
-        none["post_text"] = none["post_text"].replace(" Doe de battery control scan.", "")
+        none["post_text"] = none["post_text"].replace(" Plan een gesprek.", "")
         self.assertIn("cta", codes(none, context("buy")))
         two = good_text("buy")
         two["post_text"] += " Of word partner worden? Nee: partner worden kan ook."
@@ -561,8 +561,8 @@ def raw_for(phase):
         }
     return {
         "hook": "Wachten op je aansluiting kost je tijd.",
-        "post_text": "Friday Update: wachten op je aansluiting kost je tijd.\n\nBij een klant met een volle aansluiting ging het zo: de batterij vangt de pieken op.\n\nDoe de battery control scan.",
-        "cta": "battery control scan",
+        "post_text": "Friday Update: wachten op je aansluiting kost je tijd.\n\nBij een klant met een volle aansluiting ging het zo: de batterij vangt de pieken op.\n\nPlan een gesprek.",
+        "cta": "gesprek aanvragen",
         "first_comment": "Scan aanvragen: {LINK}",
         "suggested_replies": ["a", "b", "c"],
         "facts_used": [],
@@ -1056,3 +1056,18 @@ class VoiceTests(unittest.TestCase):
             self.assertIn("## Harde regels", text, phase)
             self.assertIn("thuisbatterijen", text, phase)
             self.assertIn("afgekapt", text, phase)
+
+
+class NonexistentOfferTests(unittest.TestCase):
+    def test_a_scan_or_other_offer_that_does_not_exist_is_rejected_in_every_phase(self):
+        for phase in ("discover", "trust", "buy"):
+            draft = good_text(phase)
+            draft["post_text"] = draft["post_text"].replace("\n\n", "\n\nDoe de battery control scan.\n\n", 1)
+            self.assertIn("nonexistent", codes(draft, context(phase)), phase)
+        self.assertNotIn("nonexistent", codes(good_text("buy"), context("buy")))
+
+    def test_the_fact_sheet_and_prompts_no_longer_mention_a_scan(self):
+        self.assertNotIn("control_scan", [offer.id for offer in FACTS.offers])
+        for name in ("draft_buy", "draft_discover", "draft_trust", "review"):
+            text = (ROOT / "prompts" / f"{name}.md").read_text(encoding="utf-8").lower()
+            self.assertNotIn("battery control scan", text, name)

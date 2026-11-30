@@ -67,7 +67,7 @@ Uit de verzamelde input maakt `fesocials content` drie LinkedIn-concepten per we
 
 Instellingen, allemaal in `config/`:
 
-- `friday_facts.yaml`: het feitenblad. Alleen hieruit (en uit cases en productnieuws) mogen feiten in een post. `public_numbers` en `public_algorithm_notes` zijn leeg: zolang ze leeg zijn komt er geen rendementscijfer en geen uitleg over de sturing in een post. Vul de beschrijvingen van `control_scan` en `partner` aan.
+- `friday_facts.yaml`: het feitenblad. Alleen hieruit (en uit cases en productnieuws) mogen feiten in een post. `public_numbers` en `public_algorithm_notes` zijn leeg: zolang ze leeg zijn komt er geen rendementscijfer en geen uitleg over de sturing in een post. Vul de beschrijving van `partner` aan. Zet alleen aanbod in `offers` dat Friday echt heeft: een post die naar iets anders verwijst (zoals een scan) wordt afgekeurd.
 - `friday_cases.yaml`: alle cases. Vul `sector`, `situation`, `results`, `quote` en `learnings` aan. Wat ontbreekt wordt een `[INVULLEN: ...]`-placeholder in het concept en nooit een verzonnen detail.
 - `content_plan.yaml`: ritme (2 of 3 per week), cyclus (`cycle_start_date`, een dinsdag), rotatie, afzenders, lengte en UTM.
 - `prompts/`: `classify.md`, `cluster.md`, `draft_discover.md`, `draft_trust.md`, `draft_buy.md` en `review.md`. Stuur ze bij zonder code te wijzigen.

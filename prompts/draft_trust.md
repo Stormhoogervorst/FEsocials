@@ -9,6 +9,7 @@ Deze post is een Trust-post. Doel: twijfel en bezwaren wegnemen met bewijs, vó�
 - Eén idee per post. Kies het sterkste punt en laat de rest weg. Geen losse alinea die een begrip definieert als die niets toevoegt aan dat ene idee.
 - Geen labels of tussenkopjes in de tekst, zoals "Mijn standpunt:", "Wat ik lees:", "Kortom:", "Conclusie:" of "Het punt is:".
 - Data, jaartallen en regels precies zoals in het feitenblad. Twijfel je, laat het weg.
+- Verwijs nooit naar een product, dienst, scan, tool, webinar, download of aanbod dat niet in het feitenblad staat. Friday heeft geen scan.
 
 ## Regels voor elke post
 
