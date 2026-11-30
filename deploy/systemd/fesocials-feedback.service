@@ -1,0 +1,12 @@
+[Unit]
+Description=FEsocials: feedback uit Slack lezen
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=fesocials
+EnvironmentFile=/home/fesocials/fesocials.env
+WorkingDirectory=/home/fesocials/fesocials
+ExecStart=/home/fesocials/fesocials/deploy/run-job.sh feedback content feedback
+TimeoutStartSec=3h

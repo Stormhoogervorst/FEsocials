@@ -753,3 +753,136 @@ class LLMTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FeedbackTests(unittest.TestCase):
+    """Terugkoppeling uit Slack en lessen. Geen netwerk: Slack en het model zijn nep."""
+
+    def setUp(self):
+        self.tmp, self.store, self.content = make_env()
+        seed_cluster(self.store, self.content, phase="discover", theme="markt_context", label="uitleg netcongestie", n=3)
+        seed_cluster(self.store, self.content, phase="trust", theme="rendement_risico", label="prijzen vallen tegen", n=4, pain=3, evidence=True)
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def week(self, llm=None):
+        llm = llm or GenerationTests.llm(self)
+        return plan_week(Generator(ROOT, SETTINGS, self.content, llm), d("2026-12-01"))
+
+    def test_metrics_are_read_from_free_text(self):
+        from fesocials.content.feedback import parse_metrics
+
+        self.assertEqual(
+            parse_metrics("1.200 vertoningen, 34 likes en 5 reacties, 2 reposts"),
+            {"impressions": 1200, "likes": 34, "comments": 5, "reposts": 2},
+        )
+        self.assertEqual(parse_metrics("impressions: 800, comments 3"), {"impressions": 800, "comments": 3})
+        self.assertEqual(parse_metrics("Mooie post, dank!"), {})
+
+    def test_reactions_decide_the_status_and_edits_win(self):
+        from fesocials.content.feedback import status_from_reactions
+
+        self.assertEqual(status_from_reactions({"white_check_mark"}), "geplaatst")
+        self.assertEqual(status_from_reactions({"white_check_mark", "pencil2"}), "aangepast")
+        self.assertEqual(status_from_reactions({"x"}), "afgewezen")
+        self.assertEqual(status_from_reactions({"tada"}), "")
+
+    def test_day_message_carries_the_concept_id_and_the_instruction(self):
+        row = self.week()[0].draft
+        head = day_messages(row)[0]["text"]
+        self.assertIn("Concept-ID: 2026-12-01", head)
+        self.assertIn("✅", head)
+
+    def test_sync_links_slack_messages_to_drafts_and_stores_text_and_numbers(self):
+        from fesocials.content.feedback import sync_feedback
+
+        rows = [r.draft for r in self.week()]
+        edited = "Een herschreven versie van de post, zoals hij echt op LinkedIn kwam te staan. " * 3
+
+        def bot(ts, text, **extra):
+            return {"ts": f"{ts}.000100", "text": text, "bot_id": "B1", **extra}
+
+        history = [
+            bot(1000, day_messages(rows[0])[0]["text"], reactions=[{"name": "pencil2"}], reply_count=2),
+            bot(1001, rows[0].payload["post_text"]),
+            {"ts": "1500.000100", "text": "losse chat in het kanaal", "user": "U1"},
+            bot(2000, day_messages(rows[1])[0]["text"], reactions=[{"name": "x"}], reply_count=1),
+            bot(3000, day_messages(rows[2])[0]["text"]),
+        ]
+        replies = {
+            "1000.000100": [
+                {"ts": "1100.1", "text": edited, "user": "U1"},
+                {"ts": "1200.1", "text": "1.500 vertoningen, 40 likes, 6 reacties", "user": "U1"},
+            ],
+            "2000.000100": [{"ts": "2100.1", "text": "Te veel jargon voor de doelgroep.", "user": "U1"}],
+        }
+
+        class Reader:
+            def history(self, oldest):
+                return history
+
+            def replies(self, ts):
+                return replies.get(ts, [])
+
+        report = sync_feedback(self.content, Reader(), now=datetime_utc("2026-12-10"))
+        self.assertEqual(report.concepts, 3)
+        self.assertEqual(report.with_feedback, 2)
+        items = {f.slot_date: f for f in self.content.feedback()}
+        first = items[d("2026-12-01")]
+        self.assertEqual(first.status, "aangepast")
+        self.assertEqual(first.final_text, edited.strip())
+        self.assertEqual((first.impressions, first.likes, first.comments), (1500, 40, 6))
+        self.assertEqual(first.phase, "discover")
+        self.assertTrue(first.draft_text)
+        second = items[d("2026-12-03")]
+        self.assertEqual(second.status, "afgewezen")
+        self.assertIn("jargon", second.note)
+        self.assertNotIn(d("2026-12-04"), items)
+
+        # Een tweede sync werkt bij in plaats van dubbel te tellen.
+        sync_feedback(self.content, Reader(), now=datetime_utc("2026-12-10"))
+        self.assertEqual(len(self.content.feedback()), 2)
+
+    def test_learning_needs_enough_feedback_and_stores_the_lessons(self):
+        from fesocials.content.feedback import learn
+        from fesocials.content.store import Feedback
+
+        llm = FakeLLM([("redactiechef", lambda user: {"lessons": ["Open met de situatie van de lezer.", "Korter dan 1000 tekens."]})])
+        prompt = "Je bent de redactiechef van Friday Energy."
+        self.content.save_feedback(Feedback(d("2026-12-01"), "geplaatst", "discover", "text", "markt_context", "hook"))
+        self.assertEqual(learn(self.content, llm, prompt, today=d("2026-12-20")), [])
+        self.assertEqual(llm.calls, [])
+        for day, status in (("2026-12-03", "aangepast"), ("2026-12-04", "afgewezen")):
+            self.content.save_feedback(Feedback(d(day), status, "trust", "text", "proces", "hook", "concept", note="te lang", impressions=900, likes=9))
+        lessons = learn(self.content, llm, prompt, today=d("2026-12-20"))
+        self.assertEqual(lessons, ["Open met de situatie van de lezer.", "Korter dan 1000 tekens."])
+        self.assertEqual(self.content.latest_lessons(), lessons)
+        self.assertIn("fase trust: 2 concepten, 1 geplaatst (waarvan 1 aangepast), 1 afgewezen", llm.calls[0][1])
+
+    def test_lessons_and_earlier_posts_go_into_the_next_prompt(self):
+        llm = GenerationTests.llm(self)
+        self.week(llm)
+        self.content.save_lessons(["Open met de situatie van de lezer."], 3)
+        plan_week(Generator(ROOT, SETTINGS, self.content, llm), d("2026-12-08"))
+        prompts = [user for system, user in llm.calls if "Je bent de eindredacteur" not in system]
+        last = prompts[-1]
+        self.assertIn("Lessen uit de feedback", last)
+        self.assertIn("Open met de situatie van de lezer.", last)
+        self.assertIn("Eerdere posts", last)
+        self.assertIn("2026-12-01 discover", last)
+
+    def test_a_repeated_hook_or_passage_is_rejected(self):
+        draft = good_text("trust")
+        self.assertIn("repeat", codes(draft, context("trust", previous_hooks=[draft["hook"]])))
+        self.assertIn("repeat", codes(draft, context("trust", previous_texts=[draft["post_text"]])))
+        earlier_trust = f"Een heel andere opening over laadpalen.\n\nMet een eigen verhaal erbij.\n\n{SOFT_CTA}"
+        other = context("trust", previous_hooks=["Een heel andere opening over laadpalen."], previous_texts=[earlier_trust])
+        self.assertNotIn("repeat", codes(draft, other))  # de vaste zachte actie telt niet als herhaling
+
+
+def datetime_utc(day: str):
+    from datetime import datetime, timezone
+
+    return datetime.fromisoformat(day).replace(tzinfo=timezone.utc)

@@ -1,0 +1,10 @@
+[Unit]
+Description=FEsocials: feedback uit Slack lezen
+
+[Timer]
+OnCalendar=*-*-* 07:45:00
+Persistent=true
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

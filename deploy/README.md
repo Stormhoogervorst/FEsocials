@@ -49,7 +49,29 @@ Open http://localhost:6080/vnc.html, klik Connect en log in, inclusief een event
 
 Verloopt de sessie, dan komt er een melding in Slack en doe je deze stap opnieuw. Nieuws en Reddit lopen intussen gewoon door.
 
-## 5. Proefrun
+## 5. Feedback en leren
+
+Onder elk concept van de dag staat hoe je feedback geeft:
+
+- ✅ geplaatst zoals het was
+- ✏️ aangepast geplaatst: zet de definitieve tekst als antwoord in de thread
+- ❌ niet gebruikt: zet de reden in de thread
+- Na een week: de cijfers in de thread, bijvoorbeeld `1200 vertoningen, 34 likes, 5 reacties`
+
+Elke ochtend leest de server dat uit, en elke maandag maakt hij er lessen van die meegaan in de volgende concepten. Eerdere posts gaan ook mee, en een concept dat te veel op een eerdere post lijkt, wordt opnieuw geschreven. De lessen bekijk je met:
+
+```bash
+sudo -u fesocials /home/fesocials/fesocials/.venv/bin/python -m fesocials content lessons
+```
+
+Eenmalig instellen in je Slack-app (api.slack.com/apps, je app):
+
+1. **OAuth & Permissions**, onder Bot Token Scopes: voeg `channels:history` toe (en `groups:history` als het kanaal privé is). Klik daarna bovenaan op **Reinstall to Workspace**.
+2. Kopieer daar de **Bot User OAuth Token** (begint met `xoxb-`) naar `SLACK_BOT_TOKEN` in `fesocials.env`.
+3. In Slack: open het kanaal, typ `/invite @` en de naam van je app.
+4. Klik in Slack op de kanaalnaam; onderaan staat de kanaal-ID (begint met `C`). Zet die in `SLACK_CHANNEL_ID`.
+
+## 6. Proefrun
 
 ```bash
 sudo systemctl start fesocials-daily
@@ -64,6 +86,8 @@ sudo tail -f /home/fesocials/fesocials/data/logs/daily.log
 | Taak | Wanneer | Wat |
 | --- | --- | --- |
 | `fesocials-daily` | elke dag 07:15 | `fesocials run`: signalen ophalen |
+| `fesocials-feedback` | elke dag 07:45 | emoji en antwoorden onder de concepten uit Slack lezen |
+| `fesocials-learn` | ma 08:30 | lessen maken uit de feedback (vanaf 3 concepten met feedback) |
 | `fesocials-content-day` | di, do, vr 08:00 | concept van de dag naar Slack |
 | `fesocials-content-week` | ma 09:00 | weekoverzicht naar Slack |
 | `fesocials-backup` | elke dag 03:30 | kopie van `signals.db`, laatste 30 bewaard |

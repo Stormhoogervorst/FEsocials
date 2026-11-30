@@ -37,6 +37,7 @@ PERSONA_TEXT = {
     "techniek": "iemand van techniek: ik- of wij-vorm, legt uit hoe sturing werkt zonder het te vertroebelen",
     "bedrijfspagina": "de bedrijfspagina van Friday Energy: wij-vorm",
 }
+RECENT_POSTS = 30  # zoveel eerdere posts gaan mee als geheugen tegen herhaling
 THEME_NL = {
     "markt_context": "marktcontext",
     "rendement_risico": "rendement en risico",
@@ -264,6 +265,7 @@ def validation_context(gen: Generator, selection: Selection) -> ValidationContex
                 authors.append(str(row["author"]))
     news = None
     news_ids: set[str] = set()
+    previous = gen.content.recent_posts(selection.slot.date, RECENT_POSTS)
     if selection.buy and selection.buy.kind == "news":
         news = gen.content.news_item(int(selection.buy.id))
         news_ids.add(f"news.{selection.buy.id}")
@@ -281,6 +283,8 @@ def validation_context(gen: Generator, selection: Selection) -> ValidationContex
         length=gen.settings.plan.length[selection.phase],
         rubric=selection.rubric,
         news_ids=news_ids,
+        previous_hooks=[hook for _, _, hook, _ in previous if hook],
+        previous_texts=[text for _, _, _, text in previous if text],
     )
 
 
@@ -324,6 +328,7 @@ def build_user_message(gen: Generator, selection: Selection, problems: list[str]
         lines.append(f"Casus voor de carrousel (alleen deze case): {_case_block(selection.trust_case)}")
     if selection.buy:
         lines.extend(_buy_block(gen, selection))
+    lines.extend(_history_block(gen, selection))
     lines.append("")
     lines.append("Eerste reactie: gebruik {LINK} voor de link met UTM-parameters, of zet first_comment op null.")
     if problems:
@@ -331,6 +336,30 @@ def build_user_message(gen: Generator, selection: Selection, problems: list[str]
         lines.append("De vorige versie werd afgekeurd. Herschrijf het concept en los dit op:")
         lines.extend(f"- {problem}" for problem in problems)
     return "\n".join(lines)
+
+
+def _history_block(gen: Generator, selection: Selection) -> list[str]:
+    """Wat eerder is gepost en wat de redactie ervan leerde, zodat het volgende concept anders en beter is."""
+    lines: list[str] = []
+    lessons = gen.content.latest_lessons()
+    if lessons:
+        lines.append("")
+        lines.append(
+            "Lessen uit de feedback op eerdere posts. Volg ze, behalve waar ze botsen met de regels of het "
+            "feitenblad: die gaan altijd voor. Een les is nooit een bron voor een feit."
+        )
+        lines.extend(f"- {lesson}" for lesson in lessons)
+    previous = gen.content.recent_posts(selection.slot.date, RECENT_POSTS)
+    if previous:
+        lines.append("")
+        lines.append(
+            "Eerdere posts. Herhaal geen hook, opening, voorbeeld of kernzin hieruit, en kies een andere "
+            "invalshoek dan de posts over hetzelfde onderwerp:"
+        )
+        for day, phase, hook, text in previous:
+            first = next((line for line in text.splitlines() if line.strip()), "")
+            lines.append(f"- {day.isoformat()} {phase}: {clip(hook or first, 160)}")
+    return lines
 
 
 def _is_trust_case(selection: Selection, fact_id: str) -> bool:
