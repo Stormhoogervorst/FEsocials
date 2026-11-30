@@ -1,0 +1,12 @@
+[Unit]
+Description=FEsocials: signalen ophalen (nieuws, Reddit, LinkedIn)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=fesocials
+EnvironmentFile=/home/fesocials/fesocials.env
+WorkingDirectory=/home/fesocials/fesocials
+ExecStart=/home/fesocials/fesocials/deploy/run-job.sh daily run
+TimeoutStartSec=3h

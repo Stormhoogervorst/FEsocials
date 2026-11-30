@@ -1,0 +1,10 @@
+[Unit]
+Description=FEsocials: postconcept van de dag naar Slack
+
+[Timer]
+OnCalendar=Tue,Thu,Fri *-*-* 08:00:00
+Persistent=true
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

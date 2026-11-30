@@ -1,0 +1,10 @@
+[Unit]
+Description=FEsocials: signalen ophalen (nieuws, Reddit, LinkedIn)
+
+[Timer]
+OnCalendar=*-*-* 07:15:00
+Persistent=true
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target
