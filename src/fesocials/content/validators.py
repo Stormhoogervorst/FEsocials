@@ -138,13 +138,14 @@ _COMPANY = re.compile(
 )
 _HANDLE = re.compile(r"(?<!\w)(?:u|r)/[\w-]+|(?<!\w)@\w+")
 _HARD_ACTIONS = {
-    "scan": re.compile(r"(?:battery )?control scan", re.IGNORECASE),
     "gesprek": re.compile(
         r"gesprek (?:aanvragen|plannen|inplannen)|plan (?:een )?(?:kennismakings)?gesprek|neem contact op",
         re.IGNORECASE,
     ),
     "partner": re.compile(r"partner worden|aanmelden als partner|word partner", re.IGNORECASE),
 }
+# Aanbod dat Friday niet heeft. Een post die ernaar verwijst, wordt altijd afgekeurd.
+_NONEXISTENT = re.compile(r"\b(?:\w*[- ]?scan|quickscan|webinar|whitepaper|e-?book|gratis download)\b", re.IGNORECASE)
 _SOFT_ACTION = re.compile(r"stuur me een bericht", re.IGNORECASE)
 _COMMON_CAPS = {
     "nederland",
@@ -286,7 +287,10 @@ def validate_draft(draft: dict, ctx: ValidationContext) -> list[Issue]:
         if not (ctx.facts.website and url.startswith(ctx.facts.website) and "utm_source=" in url):
             issues.append(Issue("first_comment", "De link in de eerste reactie is niet de eigen website met UTM-parameters."))
 
-    # 10. herhaling van eerdere posts
+    # 10. zakelijk, geen praat over de bron, geen labels
+    issues.extend(_check_voice(body))
+
+    # 11. herhaling van eerdere posts
     issues.extend(_check_repeat(draft, ctx))
 
     # 11. lengte (richtlijn)
@@ -311,6 +315,15 @@ def _check_action(draft: dict, ctx: ValidationContext, post: str) -> list[Issue]
     last = lines[-1] if lines else ""
     cta = str(draft.get("cta") or "").strip()
     present = [name for name, pattern in _HARD_ACTIONS.items() if pattern.search(post)]
+    nonexistent = sorted({m.group(0).strip().lower() for m in _NONEXISTENT.finditer(f"{post}\n{cta}")})
+    if nonexistent:
+        issues.append(
+            Issue(
+                "nonexistent",
+                "De post verwijst naar iets dat Friday niet heeft (" + ", ".join(nonexistent) + "). "
+                "Gebruik alleen acties en aanbod uit het feitenblad.",
+            )
+        )
     if ctx.phase == "discover":
         if cta:
             issues.append(Issue("cta", "Een Discover-post heeft geen call-to-action, alleen een open vraag."))
@@ -328,7 +341,7 @@ def _check_action(draft: dict, ctx: ValidationContext, post: str) -> list[Issue]
             issues.append(
                 Issue(
                     "cta",
-                    "Een Buy-post heeft precies één harde actie (battery control scan, gesprek aanvragen of partner worden)"
+                    "Een Buy-post heeft precies één harde actie (gesprek aanvragen of partner worden)"
                     + (f", dit zijn er {len(present)}." if present else ", er staat er geen."),
                 )
             )
@@ -347,6 +360,43 @@ def _mid_sentence_capitals(text: str, allowed: str) -> list[str]:
                 if token.casefold() not in allowed and token not in found:
                     found.append(token)
     return found[:6]
+
+
+_CONSUMER = re.compile(
+    r"\b(thuisbatterij\w*|huishoudens?|particulier\w*|consument\w*|gezinnen|bij je thuis|thuis laden)\b",
+    re.IGNORECASE,
+)
+_META = re.compile(
+    r"\b(afgekapt|ingekort|het artikel|dit artikel|een artikel|ik las|las ik|wat ik lees|volgens (het|een) (artikel|bericht|nieuws\w*)"
+    r"|in het nieuws las|een bericht dat)\b",
+    re.IGNORECASE,
+)
+_LABEL = re.compile(
+    r"^\s*(mijn standpunt|wat ik lees|wat ik zie|kortom|conclusie|het punt is|samengevat|tl;?dr)\s*:",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _check_voice(body: str) -> list[Issue]:
+    issues: list[Issue] = []
+    consumer = sorted({m.group(0).lower() for m in _CONSUMER.finditer(body)})
+    if consumer:
+        issues.append(
+            Issue(
+                "consumer",
+                "De post gaat over particulieren (" + ", ".join(consumer) + "). Schrijf voor bedrijven met een "
+                "grootverbruikaansluiting, of laat dat deel weg.",
+            )
+        )
+    meta = sorted({m.group(0).lower() for m in _META.finditer(body)})
+    if meta:
+        issues.append(
+            Issue("meta", "De post praat over zijn bron (" + ", ".join(meta) + "). Schrijf vanuit eigen kennis, zonder naar de bron te verwijzen.")
+        )
+    labels = sorted({m.group(1).lower() for m in _LABEL.finditer(body)})
+    if labels:
+        issues.append(Issue("label", "Labels of tussenkopjes in de tekst (" + ", ".join(labels) + "). Haal ze weg."))
+    return issues
 
 
 def _words(text: str) -> list[str]:

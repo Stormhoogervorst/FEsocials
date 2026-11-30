@@ -89,18 +89,11 @@ def plan_week(
             continue
         if existing:
             gen.content.delete_draft(slot.date)
-        selection = planner.select(slot)
-        if selection.problem:
-            results.append(SlotResult(slot, selection, None))
+        found = _approved_draft(gen, planner, slot, progress)
+        if isinstance(found, Selection):  # geen enkele kandidaat haalde de controle
+            results.append(SlotResult(slot, found, None))
             continue
-        if progress:
-            progress(f"{slot.date} {slot.phase}: concept schrijven")
-        try:
-            payload = generate_draft(gen, selection)
-        except LLMError as exc:
-            selection.problem = f"geen concept: {exc}"
-            results.append(SlotResult(slot, selection, None))
-            continue
+        selection, payload = found
         info = selection_info(selection)
         gen.content.save_draft(
             slot_date=slot.date,
@@ -115,6 +108,62 @@ def plan_week(
         )
         results.append(SlotResult(slot, selection, gen.content.draft(slot.date)))
     return results
+
+
+MAX_CANDIDATES = 6  # zoveel bronnen per slot proberen voordat het slot leeg blijft
+
+
+def _source_key(selection: Selection) -> str:
+    if selection.buy:
+        return f"{selection.buy.kind}:{selection.buy.id}"
+    return f"cluster:{selection.cluster.id}" if selection.cluster else ""
+
+
+def _phase_order(planner: Planner, slot: SlotPlan) -> list[str]:
+    """Eerst de fase van het slot, dan de andere fases als uitwijk."""
+    others = planner.fallback_order(slot) if slot.phase == "buy" else [p for p in ("trust", "discover") if p != slot.phase]
+    return [slot.phase, *[p for p in others if p != slot.phase]]
+
+
+def _approved_draft(gen: Generator, planner: Planner, slot: SlotPlan, progress=None):
+    """Schrijft net zo lang kandidaten tot er één de controle haalt.
+
+    Een afgekeurde kandidaat komt nooit in Slack: het volgende onderwerp (of daarna een andere fase)
+    wordt geprobeerd. Lukt het na MAX_CANDIDATES bronnen niet, dan blijft het slot leeg en zegt de
+    selectie waarom, in plaats van een slechte post te leveren."""
+    planner.exclude = set()
+    tried: list[str] = []
+    last: Selection | None = None
+    phases = _phase_order(planner, slot)
+    phase_index = 0
+    while len(tried) < MAX_CANDIDATES and phase_index < len(phases):
+        phase = phases[phase_index]
+        selection = planner.select(slot, None if phase == slot.phase else phase)
+        last = selection
+        key = _source_key(selection)
+        if selection.problem or not key or key in planner.exclude:
+            phase_index += 1  # deze fase heeft geen vrije bron meer
+            continue
+        if progress:
+            progress(f"{slot.date} {selection.phase}: concept schrijven ({key})")
+        try:
+            payload = generate_draft(gen, selection)
+        except LLMError as exc:
+            payload = {"review": {"passed": False, "issues": [str(exc)]}}
+        if payload["review"]["passed"] and not payload.get("placeholders"):
+            return selection, payload
+        if payload.get("placeholders"):  # niet kant-en-klaar: er moet nog iets ingevuld worden
+            payload["review"]["issues"] = [f"nog in te vullen: {', '.join(payload['placeholders'])}", *payload["review"]["issues"]]
+        planner.exclude.add(key)
+        tried.append(key)
+        if progress:
+            first = (payload["review"].get("issues") or ["afgekeurd"])[0]
+            progress(f"  afgekeurd, volgende bron: {str(first)[:120]}")
+    stub = last or Selection(slot=slot, phase=slot.phase, format="text", persona="")
+    stub.problem = (
+        f"geen goedgekeurde post na {len(tried)} bronnen" if tried else (stub.problem or "geen vrije bron")
+    )
+    return stub
 
 
 def _selection_stub(slot: SlotPlan, row: DraftRow) -> Selection:
@@ -367,8 +416,9 @@ def _cluster_block(gen: Generator, label: str, cluster: Cluster) -> list[str]:
         lines.append(f"  nieuwste item: {cluster.latest.isoformat()} (is het recent, haak dan aan bij wat nu speelt)")
     if cluster.phrases:
         lines.append("  prospect_phrases: " + "; ".join(cluster.phrases))
+    lines.append("  bronfragmenten (geanonimiseerd, soms ingekort; noem ze nooit als bron):")
     for text in gen.content.cluster_texts(cluster, limit=6):
-        lines.append(f"  - {clip(text, 400)}")
+        lines.append(f"  - {clip(text, 1500)}")
     return lines
 
 
@@ -396,12 +446,12 @@ def _buy_block(gen: Generator, selection: Selection) -> list[str]:
         return [
             f"Buy-bron: klantcase {buy.id} (alleen deze case; ontbrekende velden worden [INVULLEN: ...]): "
             f"{_case_block(case)}",
-            "Let op: kies de harde actie die bij een klantcase past (battery control scan of gesprek aanvragen).",
+            "Gebruik als harde actie: gesprek aanvragen (bijvoorbeeld \"Plan een gesprek\").",
         ]
     if buy.kind == "offer":
         offer = facts.offer(buy.id)
         description = offer.description or "(nog geen beschrijving: gebruik [INVULLEN: ...])"
-        action = {"control_scan": "battery control scan", "partner": "partner worden"}.get(offer.id, "gesprek aanvragen")
+        action = {"partner": "partner worden"}.get(offer.id, "gesprek aanvragen")
         return [
             f"Buy-bron: aanbod {offer.id} ({offer.name}): {description}",
             f"Gebruik als harde actie: {action}.",
@@ -413,7 +463,7 @@ def _buy_block(gen: Generator, selection: Selection) -> list[str]:
         f"  sector: {item.sector or '(niet opgegeven)'}",
         f"  uitkomst voor de klant: {item.outcome or '(niet opgegeven)'}",
         f"  bewijs: {item.evidence or '(geen)'}",
-        f"  gewenste actie: {item.action or '(niet opgegeven: kies uit battery control scan, gesprek aanvragen, partner worden)'}",
+        f"  gewenste actie: {item.action or '(niet opgegeven: kies uit gesprek aanvragen of partner worden)'}",
     ]
 
 
