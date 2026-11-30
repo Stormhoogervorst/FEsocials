@@ -1211,3 +1211,34 @@ Geheim bedrag.
             if ".venv" in path.parts or "data" in path.parts:
                 continue
             self.assertNotIn("Prijsmodel (werkversie, niet citeren)", path.read_text(encoding="utf-8", errors="ignore"), path)
+
+
+class RedeliveryFeedbackTests(unittest.TestCase):
+    def test_a_reaction_on_an_earlier_delivery_still_counts(self):
+        from fesocials.content.feedback import sync_feedback
+
+        tmp, store, content = make_env()
+        try:
+            head = "Post 1 van 3 · plaatsen op dinsdag 1 dec · Concept-ID: 2026-12-01"
+            history = [
+                {"ts": "100.0", "text": head, "bot_id": "B1", "reactions": [{"name": "white_check_mark"}]},
+                {"ts": "101.0", "text": "De eerste versie van de post.", "bot_id": "B1"},
+                {"ts": "500.0", "text": head, "bot_id": "B1"},  # een latere testrun, zonder reactie
+                {"ts": "501.0", "text": "De tweede versie van de post.", "bot_id": "B1"},
+            ]
+
+            class Reader:
+                def history(self, oldest):
+                    return history
+
+                def replies(self, ts):
+                    return []
+
+            report = sync_feedback(content, Reader(), now=datetime_utc("2026-12-10"))
+            self.assertEqual(report.with_feedback, 1)
+            item = content.feedback()[0]
+            self.assertEqual(item.status, "geplaatst")
+            self.assertEqual(item.draft_text, "De eerste versie van de post.")  # de tekst waarop gereageerd is
+        finally:
+            store.close()
+            tmp.cleanup()

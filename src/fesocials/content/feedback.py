@@ -123,24 +123,32 @@ def summarize(group: list[dict], replies: list[dict]) -> ThreadSummary:
     return ThreadSummary(status, final_text, "\n".join(note_parts), metrics, str(group[0].get("ts") or ""))
 
 
-def group_concepts(messages: list[dict]) -> dict[date, list[dict]]:
-    """Koppelt Slack-berichten aan concepten via de Concept-ID in de kopregel."""
-    groups: dict[date, list[dict]] = {}
-    current: date | None = None
+def group_deliveries(messages: list[dict]) -> dict[date, list[list[dict]]]:
+    """Koppelt Slack-berichten aan concepten via de Concept-ID in de kopregel.
+
+    Is een concept vaker geleverd (bijvoorbeeld na een testrun met --force), dan komt elke levering als
+    eigen groep terug, oudste eerst. Zo telt een reactie op een eerdere levering ook."""
+    groups: dict[date, list[list[dict]]] = {}
+    current: list[dict] | None = None
     started = 0.0
     for message in sorted(messages, key=lambda m: float(m.get("ts") or 0)):
         ts = float(message.get("ts") or 0)
         match = _MARKER_RE.search(str(message.get("text") or ""))
         if match:
-            current = date.fromisoformat(match.group(1))
+            current = [message]
             started = ts
-            groups[current] = [message]  # een nieuwere levering van hetzelfde concept vervangt de oude
+            groups.setdefault(date.fromisoformat(match.group(1)), []).append(current)
             continue
-        if current and message.get("bot_id") and ts - started <= _GROUP_SECONDS:
-            groups[current].append(message)
+        if current is not None and message.get("bot_id") and ts - started <= _GROUP_SECONDS:
+            current.append(message)
         else:
             current = None
     return groups
+
+
+def group_concepts(messages: list[dict]) -> dict[date, list[dict]]:
+    """De nieuwste levering per concept."""
+    return {slot: deliveries[-1] for slot, deliveries in group_deliveries(messages).items()}
 
 
 class SlackReader:
@@ -207,21 +215,42 @@ class SyncReport:
     statuses: dict[str, int] = field(default_factory=dict)
 
 
-def sync_feedback(content: ContentStore, reader, *, days: int = 60, now: datetime | None = None) -> SyncReport:
+def sync_feedback(
+    content: ContentStore, reader, *, days: int = 60, now: datetime | None = None, log=None
+) -> SyncReport:
     now = now or datetime.now(timezone.utc)
     oldest = (now - timedelta(days=days)).timestamp()
     report = SyncReport()
-    for slot, group in group_concepts(reader.history(oldest)).items():
+    messages = reader.history(oldest)
+    if log:
+        log(f"Slack: {len(messages)} berichten gelezen in de laatste {days} dagen.")
+    for slot, deliveries in group_deliveries(messages).items():
         report.concepts += 1
-        replies: list[dict] = []
-        for message in group:
-            if message.get("reply_count") or message.get("thread_ts"):
-                replies.extend(reader.replies(str(message.get("ts"))))
-        summary = summarize(group, replies)
-        if not (summary.status or summary.metrics or summary.note):
+        if log:
+            for index, candidate in enumerate(deliveries, start=1):
+                names = sorted({str(r.get("name")) for m in candidate for r in m.get("reactions") or []})
+                threads = sum(1 for m in candidate if m.get("reply_count"))
+                log(f"  {slot} levering {index}: emoji {', '.join(names) or 'geen'}, threads {threads}")
+        # De nieuwste levering waarop gereageerd is, telt. Een reactie op een oudere levering gaat niet verloren.
+        summary: ThreadSummary | None = None
+        group: list[dict] = []
+        for candidate in reversed(deliveries):
+            replies: list[dict] = []
+            for message in candidate:
+                if message.get("reply_count") or message.get("thread_ts"):
+                    replies.extend(reader.replies(str(message.get("ts"))))
+            found = summarize(candidate, replies)
+            if found.status or found.metrics or found.note:
+                summary, group = found, candidate
+                break
+        if summary is None:
             continue
         row = content.draft(slot)
         payload = row.payload if row else {}
+        # De tekst waarop gereageerd is, staat in Slack; na een nieuwe levering kan de database al een andere hebben.
+        delivered_text = next(
+            (str(m.get("text") or "") for m in group[1:] if not _MARKER_RE.search(str(m.get("text") or ""))), ""
+        )
         content.save_feedback(
             Feedback(
                 slot_date=slot,
@@ -230,7 +259,7 @@ def sync_feedback(content: ContentStore, reader, *, days: int = 60, now: datetim
                 format=row.format if row else "",
                 theme=str(row.selection.get("theme") or "") if row else "",
                 hook=str(payload.get("hook") or ""),
-                draft_text=str(payload.get("post_text") or ""),
+                draft_text=delivered_text or str(payload.get("post_text") or ""),
                 final_text=summary.final_text,
                 note=summary.note,
                 slack_ts=summary.ts,

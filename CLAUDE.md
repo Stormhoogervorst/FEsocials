@@ -15,7 +15,7 @@ Niet in git (map `data/`, staat in `.gitignore`), dus zelf aanmaken:
 - `data/slack_webhook_test.txt` (en later de live-webhook): Slack incoming webhook.
 - LinkedIn-sessie: `fesocials` login-commando (zie README); de database `data/signals.db` wordt opnieuw opgebouwd door de scrapers.
 
-Tests: `.venv/bin/python -m unittest discover -s tests` (93 tests, LLM en Slack zijn gemockt).
+Tests: `.venv/bin/python -m unittest discover -s tests` (94 tests, LLM en Slack zijn gemockt).
 
 ## Onderdelen
 
