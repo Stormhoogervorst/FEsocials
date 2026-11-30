@@ -5,7 +5,6 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-from urllib.parse import urlencode
 
 from fesocials.content.llm import LLM, LLMError, ask_json
 from fesocials.content.planner import Planner, Selection, SlotPlan, slots_for_week, week_start
@@ -156,7 +155,8 @@ def generate_draft(gen: Generator, selection: Selection) -> dict:
     system = gen.prompt(f"draft_{selection.phase}")
     problems: list[str] = []
     draft: dict = {}
-    for attempt in range(2):
+    attempts = 3
+    for attempt in range(attempts):
         user = build_user_message(gen, selection, problems)
         try:
             raw = ask_json(gen.llm, system, user, max_tokens=6000)
@@ -171,7 +171,7 @@ def generate_draft(gen: Generator, selection: Selection) -> dict:
         warnings = [str(i) for i in issues if i.severity == "warning"]
         review_issues: list[str] = []
         # Is het al kapot, dan kost een LLM-review alleen geld. Alleen de laatste ronde krijgt hem altijd.
-        if not errors or attempt == 1:
+        if not errors or attempt == attempts - 1:
             review_issues = llm_review(gen, selection, draft, ctx)
         problems = [*errors, *review_issues]
         draft["review"] = {"passed": not problems, "issues": [*problems, *warnings]}
@@ -180,20 +180,6 @@ def generate_draft(gen: Generator, selection: Selection) -> dict:
     if not draft:
         raise LLMError("; ".join(problems) or "geen concept gegenereerd")
     return draft
-
-
-def build_link(gen: Generator, selection: Selection) -> str:
-    utm = gen.settings.plan.utm
-    source = selection.cluster.id if selection.cluster else (selection.buy.id if selection.buy else "slot")
-    query = urlencode(
-        {
-            "utm_source": utm.get("source", "linkedin"),
-            "utm_medium": utm.get("medium", "organic"),
-            "utm_campaign": f"{selection.phase}-{re.sub(r'[^a-z0-9]+', '-', str(source).lower()).strip('-')}",
-            "utm_content": selection.slot.date.isoformat(),
-        }
-    )
-    return f"{gen.settings.facts.website}/?{query}"
 
 
 def assemble(gen: Generator, selection: Selection, raw: dict) -> dict:
@@ -207,8 +193,7 @@ def assemble(gen: Generator, selection: Selection, raw: dict) -> dict:
     ]
     poll = raw.get("poll") if isinstance(raw.get("poll"), dict) else None
     chart = raw.get("chart") if isinstance(raw.get("chart"), dict) else None
-    comment = raw.get("first_comment")
-    comment = str(comment).replace("{LINK}", build_link(gen, selection)).strip() if comment else None
+    comment = None  # de post gaat zonder link en zonder voorgestelde eerste reactie
     facts_used = [str(x) for x in (raw.get("facts_used") or []) if str(x).strip()]
     for forced in _forced_facts(selection):
         if forced not in facts_used:
@@ -321,8 +306,8 @@ def build_user_message(gen: Generator, selection: Selection, problems: list[str]
             lines.extend(_cluster_block(gen, label, cluster))
     if selection.cluster and selection.phase == "trust" and not selection.cluster.evidence_available:
         lines.append(
-            "Er is geen bewijs om dit bezwaar stellig te beantwoorden. Maak er een vraag aan de doelgroep van "
-            "(format poll), zonder stellige claim."
+            "Er is geen bewijs om dit bezwaar stellig te beantwoorden. Maak er een open vraag aan de doelgroep van, "
+            "zonder stellige claim."
         )
     if selection.trust_case:
         lines.append(f"Casus voor de carrousel (alleen deze case): {_case_block(selection.trust_case)}")
@@ -330,7 +315,7 @@ def build_user_message(gen: Generator, selection: Selection, problems: list[str]
         lines.extend(_buy_block(gen, selection))
     lines.extend(_history_block(gen, selection))
     lines.append("")
-    lines.append("Eerste reactie: gebruik {LINK} voor de link met UTM-parameters, of zet first_comment op null.")
+    lines.append("Alleen platte tekst: geen carrousel, poll of grafiek, geen link, first_comment is null.")
     if problems:
         lines.append("")
         lines.append("De vorige versie werd afgekeurd. Herschrijf het concept en los dit op:")

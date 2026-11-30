@@ -51,7 +51,7 @@ Verloopt de sessie, dan komt er een melding in Slack en doe je deze stap opnieuw
 
 ## 5. Feedback en leren
 
-Onder elk concept van de dag staat hoe je feedback geeft:
+Elke maandag om 09:00 komen 3 posts in Slack, alleen tekst, elk als eigen bericht met erboven een korte regel. Op die regel (of op de tekst) geef je feedback:
 
 - ✅ geplaatst zoals het was
 - ✏️ aangepast geplaatst: zet de definitieve tekst als antwoord in de thread
@@ -88,8 +88,7 @@ sudo tail -f /home/fesocials/fesocials/data/logs/daily.log
 | `fesocials-daily` | elke dag 07:15 | `fesocials run`: signalen ophalen |
 | `fesocials-feedback` | elke dag 07:45 | emoji en antwoorden onder de concepten uit Slack lezen |
 | `fesocials-learn` | ma 08:30 | lessen maken uit de feedback (vanaf 3 concepten met feedback) |
-| `fesocials-content-day` | di, do, vr 08:00 | concept van de dag naar Slack |
-| `fesocials-content-week` | ma 09:00 | weekoverzicht naar Slack |
+| `fesocials-content-week` | ma 09:00 | de 3 kant-en-klare posts van de week naar Slack |
 | `fesocials-backup` | elke dag 03:30 | kopie van `signals.db`, laatste 30 bewaard |
 
 Lag de server uit, dan draait een gemiste taak bij het opstarten alsnog. Overzicht: `systemctl list-timers 'fesocials-*'`.

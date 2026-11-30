@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fesocials.config import AppConfig
 from fesocials.content.classify import classify_pending, cluster_pending
-from fesocials.content.deliver import day_messages, week_messages
+from fesocials.content.deliver import day_messages, posts_messages, week_messages
 from fesocials.content.feedback import engagement, learn, make_reader, stats_lines, sync_feedback
 from fesocials.content.generate import Generator, SlotResult, plan_week
 from fesocials.content.llm import LLMError, make_llm
@@ -61,7 +61,7 @@ def register(commands) -> None:
     plan.add_argument("--no-refresh", action="store_true", help="Geen nieuwe input verwerken")
     plan.set_defaults(func=cmd_plan)
 
-    send = sub.add_parser("deliver", help="Stuur het weekoverzicht of het concept van de dag naar Slack")
+    send = sub.add_parser("deliver", help="Stuur de posts van de week (week) of één concept met details (day) naar Slack")
     send.add_argument("--kind", choices=("week", "day"), required=True)
     send.add_argument("--date", help="Datum (JJJJ-MM-DD); standaard vandaag")
     send.add_argument("--channel", choices=("test", "live"), default="test")
@@ -321,10 +321,7 @@ def cmd_deliver(args) -> int:
         _refresh(gen, 100)
         results = plan_week(gen, when, force=args.force, progress=print)
         if args.kind == "week":
-            notice = ""
-            if any(r.draft and r.draft.fallback for r in results):
-                notice = "Let op: minstens één slot is een fallback. Zie de regel bij dat slot."
-            messages = week_messages(results, notice=notice)
+            messages = posts_messages(results)
             marked = [r.draft.slot_date for r in results if r.draft]
         else:
             row = next((r.draft for r in results if r.slot.date == when and r.draft), None)

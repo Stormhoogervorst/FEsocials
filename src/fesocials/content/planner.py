@@ -279,8 +279,12 @@ class Planner:
             return
         if not cluster.evidence_available:
             # Geen bewijs om stellig te antwoorden: een vraag aan de doelgroep levert nieuwe input.
-            selection.format = "poll"
-            selection.notes.append("Geen bewijs voor dit bezwaar: poll in plaats van een stellige post.")
+            if "poll" in self.plan.formats["trust"]:
+                selection.format = "poll"
+                selection.notes.append("Geen bewijs voor dit bezwaar: poll in plaats van een stellige post.")
+            else:
+                selection.format = self.plan.formats["trust"][0]
+                selection.notes.append("Geen bewijs voor dit bezwaar: een open vraag in plaats van een stellig antwoord.")
             return
         selection.format = self.plan.formats["trust"][0]
         last = self._last_format("trust", prior)

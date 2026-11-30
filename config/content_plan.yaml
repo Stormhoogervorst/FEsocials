@@ -28,8 +28,8 @@ personas:                    # author_persona per fase: directie, sales_partner,
   theme_overrides:           # uitleg over sturing en algoritme komt van techniek
     techniek_veiligheid: techniek
 
-formats:                     # toegestane formats per fase, in rotatievolgorde
-  discover: [carousel, text, chart, poll]
+formats:                     # alleen tekstposts: de foto voeg je zelf toe
+  discover: [text]
   trust: [text]
   buy: [text]
 
