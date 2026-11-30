@@ -730,16 +730,38 @@ class GenerationTests(unittest.TestCase):
         self.assertNotIn("37", text)
         self.assertIn("ontbreekt", text)
 
-    def test_the_llm_review_can_fail_a_draft_that_passes_the_validators(self):
-        class Strict(FakeLLM):
-            def complete(inner, system, user, *, max_tokens=None):
-                if "Je bent de eindredacteur" in system:
-                    return json.dumps({"passed": False, "issues": ["8. Klinkt als een brochure."]})
-                return json.dumps(raw_for(phase_of(system)))
+    def test_a_style_remark_from_the_review_does_not_block_but_a_fact_problem_does(self):
+        def reviewer(issue):
+            class Reviewer(FakeLLM):
+                def complete(inner, system, user, *, max_tokens=None):
+                    if "Je bent de eindredacteur" in system:
+                        return json.dumps({"passed": False, "issues": [issue]})
+                    return json.dumps(raw_for(phase_of(system)))
 
-        results = plan_week(self.generator(Strict([])), d("2026-12-01"))
-        self.assertIsNone(results[0].draft)  # afgekeurd door de review: niet geleverd
-        self.assertIn("geen goedgekeurde post", results[0].selection.problem)
+            return Reviewer([])
+
+        soft = plan_week(self.generator(reviewer("8. Klinkt als een brochure.")), d("2026-12-01"))
+        self.assertIsNotNone(soft[0].draft)  # stijl: de redactie leest zelf na
+        self.assertTrue(soft[0].draft.payload["review"]["passed"])
+        self.assertIn("8. Klinkt als een brochure.", soft[0].draft.payload["review"]["issues"])
+
+        self.content.conn.execute("DELETE FROM drafts")
+        self.content.conn.execute("DELETE FROM usage")
+        self.content.conn.commit()
+        hard = plan_week(self.generator(reviewer("5. Het getal 37 staat nergens in de bronnen.")), d("2026-12-01"))
+        self.assertIsNone(hard[0].draft)  # feiten: nooit leveren
+        self.assertIn("geen goedgekeurde post", hard[0].selection.problem)
+
+    def test_soft_validator_points_do_not_block(self):
+        def handler(phase, user):
+            raw = raw_for(phase)
+            if phase == "discover":
+                raw["post_text"] = raw["post_text"] + " #een #twee #drie #vier"  # te veel hashtags: zacht
+            return raw
+
+        row = plan_week(self.generator(self.llm(handler)), d("2026-12-01"))[0].draft
+        self.assertIsNotNone(row)
+        self.assertTrue(row.payload["review"]["passed"])
 
     def test_empty_buy_pool_falls_back_and_reports_it(self):
         seed_cluster(self.store, self.content, phase="trust", theme="proces", label="uitbetaling", n=2, evidence=True, segment="industrie")

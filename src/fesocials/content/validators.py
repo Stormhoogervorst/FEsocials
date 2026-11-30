@@ -441,5 +441,41 @@ def _copies_source(text: str, raw_texts: list[str], size: int = 7) -> bool:
     return False
 
 
+# Harde regels: hierop wordt een post afgekeurd. Feiten, privacy, doelgroep, bestaand aanbod en herhaling.
+# Al het andere (toon, opbouw, actie, lengte, opmaak) is zacht: dat leest de redactie zelf na.
+HARD_CODES = {
+    "number",
+    "rendement_number",
+    "unknown_case",
+    "unknown_fact",
+    "unknown_name",
+    "delivery",
+    "algorithm",
+    "handle",
+    "author_name",
+    "quote",
+    "consumer",
+    "nonexistent",
+    "meta",
+    "repeat",
+}
+# Punten uit prompts/review.md die hard zijn: 5 feiten, 7 privacy, 9 zakelijk, 10 bron, 12 bestaand aanbod.
+HARD_REVIEW_POINTS = {5, 7, 9, 10, 12}
+
+
+def hard(issues: list[Issue]) -> list[Issue]:
+    return [issue for issue in issues if issue.severity == "error" and issue.code in HARD_CODES]
+
+
+def hard_review(issues: list[str]) -> list[str]:
+    """Review-opmerkingen over een hard punt. Een opmerking zonder puntnummer telt als zacht."""
+    out = []
+    for issue in issues:
+        match = re.match(r"\s*(?:punt\s*)?(\d+)\b", issue, re.IGNORECASE)
+        if match and int(match.group(1)) in HARD_REVIEW_POINTS:
+            out.append(issue)
+    return out
+
+
 def blocking(issues: list[Issue]) -> list[Issue]:
     return [issue for issue in issues if issue.severity == "error"]

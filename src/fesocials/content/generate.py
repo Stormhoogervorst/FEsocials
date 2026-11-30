@@ -16,6 +16,8 @@ from fesocials.content.validators import (
     PLACEHOLDER,
     ValidationContext,
     blocking,
+    hard,
+    hard_review,
     draft_texts,
     validate_draft,
 )
@@ -221,14 +223,18 @@ def generate_draft(gen: Generator, selection: Selection) -> dict:
         ctx = validation_context(gen, selection)
         found = validate_schema({**draft, "review": {"passed": True, "issues": []}})
         issues = validate_draft(draft, ctx)
-        errors = [*found, *[str(i) for i in blocking(issues)]]
-        warnings = [str(i) for i in issues if i.severity == "warning"]
+        # Alleen harde regels (feiten, privacy, doelgroep, bestaand aanbod, herhaling) keuren af.
+        # Zachte punten (toon, opbouw, lengte, opmaak) gaan als notitie mee: de redactie leest zelf na.
+        errors = [*found, *[str(i) for i in hard(issues)]]
+        soft = [str(i) for i in issues if i not in hard(issues)]
         review_issues: list[str] = []
         # Is het al kapot, dan kost een LLM-review alleen geld. Alleen de laatste ronde krijgt hem altijd.
         if not errors or attempt == attempts - 1:
             review_issues = llm_review(gen, selection, draft, ctx)
-        problems = [*errors, *review_issues]
-        draft["review"] = {"passed": not problems, "issues": [*problems, *warnings]}
+        review_hard = hard_review(review_issues)
+        problems = [*errors, *review_hard]
+        notes = [*soft, *[i for i in review_issues if i not in review_hard]]
+        draft["review"] = {"passed": not problems, "issues": [*problems, *notes]}
         if not problems:
             return draft
     if not draft:
