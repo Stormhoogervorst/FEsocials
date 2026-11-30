@@ -263,7 +263,7 @@ class PlannerTests(unittest.TestCase):
 def good_text(phase="trust", **override):
     posts = {
         "discover": "Je uitbreiding ligt klaar, maar je aansluiting zegt nee.\n\nDat is netcongestie, gewoon uitgelegd.\n\nWaar loop jij tegenaan?",
-        "trust": f"Wat als de prijzen tegenvallen en ik vastzit?\n\nEen eerlijk antwoord: een batterij is geen garantie.\n\n{SOFT_CTA}",
+        "trust": "Wat als de prijzen tegenvallen en een bedrijf vastzit?\n\nEen eerlijk antwoord: een batterij is geen garantie.",
         "buy": "Wachten op je aansluiting kost je tijd.\n\nBij een klant ging het zo. Plan een gesprek.",
     }
     hook = posts[phase].split("\n")[0]
@@ -277,7 +277,7 @@ def good_text(phase="trust", **override):
         "carousel_slides": [],
         "poll": None,
         "chart": None,
-        "cta": {"discover": "", "trust": SOFT_CTA, "buy": "gesprek aanvragen"}[phase],
+        "cta": {"discover": "", "trust": "", "buy": "gesprek aanvragen"}[phase],
         "first_comment": None,
         "suggested_replies": ["a", "b", "c"],
         "source_cluster_ids": ["c0001"],
@@ -373,8 +373,11 @@ class ValidatorTests(unittest.TestCase):
         discover["post_text"] += "\nPlan een gesprek."
         self.assertIn("cta", codes(discover, context("discover")))
         trust = good_text("trust")
-        trust["post_text"] = trust["post_text"].replace(SOFT_CTA, "Plan een gesprek.")
+        trust["post_text"] += "\nPlan een gesprek."
         self.assertIn("cta", codes(trust, context("trust")))
+        soft = good_text("trust")
+        soft["post_text"] += "\n" + SOFT_CTA  # ook de oude zachte actie: een bezwaar-post sluit op betekenis
+        self.assertIn("cta", codes(soft, context("trust")))
         none = good_text("buy")
         none["post_text"] = none["post_text"].replace(" Plan een gesprek.", "")
         self.assertIn("cta", codes(none, context("buy")))
@@ -552,9 +555,9 @@ def raw_for(phase):
         }
     if phase == "trust":
         return {
-            "hook": "Wat als de prijzen tegenvallen en ik vastzit?",
-            "post_text": f"Wat als de prijzen tegenvallen en ik vastzit?\n\nEen eerlijk antwoord: een batterij is geen garantie.\n\n{SOFT_CTA}",
-            "cta": SOFT_CTA,
+            "hook": "Wat als de prijzen tegenvallen en een bedrijf vastzit?",
+            "post_text": "Wat als de prijzen tegenvallen en een bedrijf vastzit?\n\nEen eerlijk antwoord: een batterij is geen garantie.",
+            "cta": "",
             "first_comment": None,
             "suggested_replies": ["a", "b", "c"],
             "facts_used": ["claim.2"],
@@ -585,7 +588,7 @@ def varied(phase: str, n: int) -> dict:
     if n == 0 or phase == "buy":
         return raw
     hook, body = VARIANTS[(n - 1) % len(VARIANTS)]
-    ending = SOFT_CTA if phase == "trust" else "Waar loop jij tegenaan?"
+    ending = "Dat hoort een ondernemer vooraf te weten." if phase == "trust" else "Dat is het mechanisme erachter."
     raw["hook"] = hook
     raw["post_text"] = f"{hook}\n\n{body}\n\n{ending}"
     return raw
@@ -1102,3 +1105,102 @@ class OfferTests(unittest.TestCase):
         for offer in ids.values():
             self.assertTrue(offer.description, offer.id)
             self.assertNotRegex(offer.description.lower(), r"vergoeding|commissie|aandeel|procent|€", offer.id)
+
+
+class BrandRuleTests(unittest.TestCase):
+    def test_the_signature_is_added_once_as_the_last_line_above_the_hashtags(self):
+        from fesocials.content.generate import SIGNATURE, with_signature
+
+        post = with_signature("Kern.\n\nUitwerking.\n\nVolle stroom vooruit.\n\n#netcongestie #opslag")
+        self.assertEqual(post.count(SIGNATURE), 1)
+        lines = post.splitlines()
+        self.assertEqual(lines[-1], "#netcongestie #opslag")
+        self.assertEqual(lines[-2], SIGNATURE)
+        self.assertEqual(with_signature("Kern.\n\nUitwerking.").splitlines()[-1], SIGNATURE)
+
+    def test_dashes_are_a_hard_rule(self):
+        from fesocials.content.validators import HARD_CODES
+
+        draft = good_text("discover")
+        draft["post_text"] = draft["post_text"].replace("Dat is netcongestie, gewoon uitgelegd.", "Dat is netcongestie — gewoon uitgelegd.")
+        self.assertIn("dash", codes(draft, context("discover")))
+        self.assertIn("dash", HARD_CODES)
+
+    def test_every_writing_prompt_follows_the_linkedin_method(self):
+        for phase in ("discover", "trust", "buy"):
+            text = (ROOT / "prompts" / f"draft_{phase}.md").read_text(encoding="utf-8")
+            self.assertIn("wij-vorm", text, phase)
+            self.assertIn("derde persoon", text, phase)
+            self.assertIn("gedachtestreepjes", text, phase)
+            self.assertNotIn("Stuur me een bericht", text, phase)
+        self.assertEqual(set(PLAN.personas.values()), {"bedrijfspagina"})
+
+
+class KnowledgeTests(unittest.TestCase):
+    BUNDLE = """# Kennisbundel
+
+## Inhoud
+
+1. Niveau 3 · Stemcharter
+2. Niveau 2 · Klanttaalgids
+3. Niveau 4 · Prijsmodel (werkversie, niet citeren)
+
+# 1. Niveau 3 · Stemcharter
+
+Geen gedachtestreepjes.
+
+# 2. Niveau 2 · Klanttaalgids
+
+# 1. Waarom dit document
+
+Klanttaal.
+
+# 3. Niveau 4 · Prijsmodel (werkversie, niet citeren)
+
+Geheim bedrag.
+"""
+
+    def test_only_the_configured_sections_are_loaded_and_subheadings_do_not_split(self):
+        from fesocials.content.knowledge import load_knowledge
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "data").mkdir()
+            (root / "data" / "kennisbundel.md").write_text(self.BUNDLE, encoding="utf-8")
+            config = {"path": "data/kennisbundel.md", "sections": ["Niveau 3 · Stemcharter", "Niveau 2 · Klanttaalgids"]}
+            text = load_knowledge(root, config)
+            self.assertIn("Geen gedachtestreepjes.", text)
+            self.assertIn("Klanttaal.", text)  # het subkopje "# 1. Waarom dit document" splitst niet
+            self.assertNotIn("Geheim bedrag", text)
+            with self.assertRaises(ValueError):
+                load_knowledge(root, {**config, "sections": ["Niveau 9 · Bestaat niet"]})
+            self.assertEqual(load_knowledge(Path(tmp) / "leeg", config), "")  # geen bundel: gewoon zonder
+
+    def test_the_knowledge_goes_along_as_context_when_writing_and_reviewing(self):
+        tmp, store, content = make_env()
+        try:
+            seed_cluster(store, content, phase="discover", theme="markt_context", label="uitleg netcongestie", n=3)
+            seed_cluster(store, content, phase="trust", theme="rendement_risico", label="prijzen vallen tegen", n=4, pain=3, evidence=True)
+            seen: list[str] = []
+
+            class Recorder(FakeLLM):
+                def complete(inner, system, user, *, max_tokens=None, context=""):
+                    seen.append(context)
+                    if "Je bent de eindredacteur" in system:
+                        return json.dumps({"passed": True, "issues": []})
+                    return json.dumps(raw_for(phase_of(system)))
+
+            gen = Generator(ROOT, SETTINGS, content, Recorder([]), None, "KENNISBUNDEL")
+            plan_week(gen, d("2026-12-01"))
+            self.assertTrue(seen)
+            self.assertTrue(all(c == "KENNISBUNDEL" for c in seen))
+        finally:
+            store.close()
+            tmp.cleanup()
+
+    def test_the_real_bundle_is_never_in_the_repository(self):
+        self.assertIn("data/", (ROOT / ".gitignore").read_text(encoding="utf-8"))
+        for path in ROOT.rglob("*.md"):
+            if ".venv" in path.parts or "data" in path.parts:
+                continue
+            self.assertNotIn("Prijsmodel (werkversie, niet citeren)", path.read_text(encoding="utf-8", errors="ignore"), path)

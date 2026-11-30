@@ -21,26 +21,40 @@ rotation:
   fresh_days: 10             # een cluster met een item van hooguit zoveel dagen oud is actueel ...
   fresh_factor: 1.5          # ... en krijgt zoveel keer voorrang bij het kiezen
 
-personas:                    # author_persona per fase: directie, sales_partner, techniek, bedrijfspagina
-  discover: directie
-  trust: sales_partner
+personas:                    # werkwijze LinkedIn: afzender is altijd de bedrijfspagina, wij-vorm
+  discover: bedrijfspagina
+  trust: bedrijfspagina
   buy: bedrijfspagina
-  theme_overrides:           # uitleg over sturing en algoritme komt van techniek
-    techniek_veiligheid: techniek
+  theme_overrides: {}
 
 formats:                     # alleen tekstposts: de foto voeg je zelf toe
   discover: [text]
   trust: [text]
   buy: [text]
 
-length:                      # richtlijn in tekens voor post_text (waarschuwing, geen afkeuring)
-  discover: [800, 1500]
-  trust: [800, 1500]
-  buy: [400, 1200]
+length:                      # richtlijn in tekens voor post_text, ongeveer 80 tot 200 woorden (waarschuwing, geen afkeuring)
+  discover: [500, 1500]
+  trust: [500, 1500]
+  buy: [500, 1500]
 
 utm:
   source: linkedin
   medium: organic
+
+# De kennisbundel van Friday Energy (canon en werkwijze) gaat mee als vaste context bij schrijven en
+# controleren. Het bestand is intern en staat daarom niet in git maar op de server in data/.
+# Alleen deze secties worden gebruikt (de titels uit de inhoudsopgave van de bundel).
+knowledge:
+  path: data/kennisbundel.md
+  sections:
+    - "Niveau 1 · ICP en doelgroep"
+    - "Niveau 2 · Kernbeloftes"
+    - "Niveau 2 · Klanttaalgids"
+    - "Niveau 2 · Bouwstenen"
+    - "Niveau 3 · Stemcharter"
+    - "Niveau 3 · Woordenlijst"
+    - "Niveau 4 · Feitenlijst"
+    - "Werkwijze · fe-linkedin-post: LinkedIn-posts"
 
 llm:
   provider: anthropic        # sleutel: ANTHROPIC_API_KEY of data/anthropic_key.txt

@@ -15,12 +15,13 @@ Niet in git (map `data/`, staat in `.gitignore`), dus zelf aanmaken:
 - `data/slack_webhook_test.txt` (en later de live-webhook): Slack incoming webhook.
 - LinkedIn-sessie: `fesocials` login-commando (zie README); de database `data/signals.db` wordt opnieuw opgebouwd door de scrapers.
 
-Tests: `.venv/bin/python -m unittest discover -s tests` (87 tests, LLM en Slack zijn gemockt).
+Tests: `.venv/bin/python -m unittest discover -s tests` (93 tests, LLM en Slack zijn gemockt).
 
 ## Onderdelen
 
 - Scrapers: `src/fesocials/sources/` (LinkedIn via Playwright met opgeslagen sessie, Reddit via Arctic Shift, vaste websites via RSS in `sites.py`, lijst onder `sites.feeds` in `config.yaml`). Onderwerpen: netcongestie, batterijopslag, laadinfra. Planner geeft clusters met een item van ≤10 dagen oud 1,5× voorrang. Dagelijkse job: `schedule/nl.fesocials.daily.plist` (launchd, macOS).
 - Contentsysteem: `src/fesocials/content/` (classify → cluster → planner → generate → validators + LLM-review → deliver). CLI: `fesocials content add | news add/list | refresh | clusters | plan [--dry-run] | deliver`.
+- Kennisbundel: `data/kennisbundel.md` (intern, niet in git; op de server neerzetten). `knowledge.sections` in `content_plan.yaml` kiest de secties; `content/knowledge.py` laadt ze en ze gaan als gecachte context (`cache_control`) mee bij schrijven en review. Prompts volgen de werkwijze LinkedIn: bedrijfspagina, wij-vorm, derde persoon, slotregel "Volle stroom vooruit." (automatisch, `with_signature`), geen gedachtestreepjes (hard), Discover/Trust zonder actie.
 - Configuratie: `config/friday_facts.yaml`, `config/friday_cases.yaml`, `config/content_plan.yaml`. Prompts (Nederlands): `prompts/*.md`.
 - `slack.legacy_posts: false` in `config.yaml` zet de oude sjabloonposts uit.
 
