@@ -1,60 +1,321 @@
 # Alle cases die in posts gebruikt mogen worden. Wat hier niet staat, wordt nooit verzonnen:
-# ontbrekende details worden [INVULLEN: ...]-placeholders in het concept.
-# Vul sector, situation, results, quote en learnings aan. Alleen wat hier staat is een feit.
+# ontbrekende details worden [INVULLEN: ...]-placeholders in het concept. Alleen wat hier staat is een feit.
+#
+# Bron: de live klantverhalen op fridayenergy.nl, opgehaald 30 november 2026 (Case-overzicht v0.2).
+# Holland Energie is een partnerkaart en staat er niet in.
+#
+# LET OP, canon: Feitenlijst v1.14 sectie 3 noemt alleen Stamhuis, Hacquebord, Noordoostpolder,
+# Stadsjochies en TruSteel. De overige cases staan live op de site maar hun cijfers zijn volgens de
+# canon niet claimbaar zolang ze niet in sectie 3 staan. Ze zijn op verzoek toch opgenomen; elk
+# concept gaat langs een mens vóór plaatsing. Die cases dragen hieronder "# niet in sectie 3".
+#
+# Bewust weggelaten uit de sitetekst:
+# - Capital-embargo: elke investering, financiering, eigendom of vergoeding van Friday aan de klant
+#   (Hoogwoud, De Deelen, Lindenhoff), en de lening van een derde bij Conmedra.
+# - Namen en citaten van personen (repo-regel: geen persoonsgegevens).
+# - Productnamen buiten de canon: "Friday EMS", "Friday Flex EMS" en "Friday Flex Plus" heten Friday Flex.
+# - Claims die nergens naar traceren ("tot 2030", "een van de grotere", "onafhankelijk van het net").
+# - Markttoegang waar de aansluiting mogelijk kleinverbruik is (GV/KV-guardrail): Oudwijker.
+#
+# sector: een van de vijf vastgestelde sectoren, of leeg als de case daar niet eenduidig in past.
 cases:
+  # ---- In Feitenlijst sectie 3 ----
   - id: stamhuis
-    name: "Stamhuis (Utrecht)"
-    sector: ""          # invullen
-    system: "3,5 MWh, uitgebreid van 2024 tot 2026"
-    situation: ""       # uitgangssituatie, invullen
-    results: []         # cijfers en uitkomsten, invullen
-    quote: ""           # optioneel
-    learnings: ""       # optioneel, vooral voor Trust-casussen
+    name: "Stamhuis (Lage Weide, Utrecht)"
+    sector: industrie_grootverbruik
+    system: "3,5 MWh, gestart in 2024 met 1.200 kWh en in 2026 uitgebreid binnen dezelfde aansluiting"
+    situation: "Ruim 7.000 zonnepanelen met tegenvallend rendement, en netcongestie op Lage Weide die de elektrificatie van het wagenpark blokkeerde."
+    results:
+      - "Meer rendement uit de zonnepanelen."
+      - "Ruimte op de bestaande aansluiting voor het elektrische wagenpark."
+      - "Het systeem groeide mee: in 2026 is één container vervangen door een grotere."
+    quote: ""
+    learnings: ""
   - id: hacquebord
     name: "Hacquebord Staal & Buizen (Drachten)"
-    sector: ""
-    system: "1,3 MW / 3 MWh"
-    situation: ""
-    results: []
+    sector: industrie_grootverbruik
+    system: "1,3 MW / 3 MWh met Friday Flex en Friday Access"
+    situation: "Staalbedrijf sinds 1865 met ruim 7.000 zonnepanelen die op zonnige middagen leverden tegen de laagste en soms negatieve prijzen, met onbalanskosten erbovenop. De aansluiting was op orde, het rendement niet."
+    results:
+      - "Friday Flex stuurt elke 12 seconden bij."
+      - "Via Friday Access directe toegang tot de energie- en balanceringsmarkten, en als Congestion Service Provider tot GOPACS."
+      - "Rendement uit een aansluiting die technisch altijd op orde was, plus een vergoeding voor de bijdrage aan het stroomnet."
     quote: ""
     learnings: ""
-  - id: hoogwoud
-    name: "Tuinbouwbedrijf Hoogwoud"
-    sector: ""
-    system: "600 kW / 1.396 kWh"
-    situation: ""
-    results: []
+  - id: noordoostpolder
+    name: "Agrarisch bedrijf in de Noordoostpolder"   # bedrijfsnaam niet vrijgegeven
+    sector: landbouw
+    system: "250 kW / 509 kWh, aansluiting 3×250 A, gerealiseerd in 2026 met Friday Battery, Friday Flex en Friday Access"
+    situation: "Opwek kwam binnen wanneer stroom weinig waard was, terwijl het verbruik voor koeling, ventilatie en bewaring gewas en seizoen volgde. De ondernemer wilde één werkend geheel in plaats van losse onderdelen. Partner TruSteel Energy adviseerde."
+    results:
+      - "Het overschot wacht in de batterij tot het meer waard is."
+      - "De koeling draait vaker op goedkoop opgeslagen stroom en de batterij vangt pieken op."
+      - "Meer rendement uit dezelfde stroom en meer ruimte op dezelfde aansluiting; het systeem kan modulair meegroeien."
     quote: ""
     learnings: ""
-  - id: ajuin
-    name: "Ajuin B.V."
-    sector: ""
-    system: "300 kW / 696 kWh"
-    situation: ""
-    results: []
-    quote: ""
-    learnings: ""
-  - id: espel
-    name: "Windmolenbatterij Espel"
-    sector: ""
-    system: "300 kW / 696 kWh"
-    situation: ""
-    results: []
-    quote: ""
-    learnings: ""
-  - id: deelen
-    name: "Kaasboerderij De Deelen"
-    sector: ""
-    system: "500 kW / 1.160 kWh"
-    situation: ""
-    results: []
+  - id: stadsjochies
+    name: "Kasrestaurant Stadsjochies (Utrecht)"
+    sector: ""          # horeca, geen vastgestelde sector
+    system: "30 kW / 60 kWh"   # specificatie staat op de site, niet in sectie 3
+    situation: "Een kasrestaurant dat eigen groenten en kruiden kweekt, met een kleine aansluiting die de verbruikspieken niet aankon. Een grotere aansluiting was duur en paste niet bij de kleinschalige aanpak. Een van de eerste klanten van Friday Energy."
+    results:
+      - "De batterij vangt de pieken op, zodat de kleine aansluiting volstaat voor keuken en kas."
     quote: ""
     learnings: ""
   - id: trusteel
     name: "TruSteel Group (Emmeloord)"
     sector: ""
-    system: "300 kW / 696 kWh, met partner TruSteel Energy, gestart in 2026"
+    system: "300 kW / 696 kWh, met partner TruSteel Energy, gestart in 2026"   # geen case op de site
     situation: ""
     results: []
+    quote: ""
+    learnings: ""
+
+  # ---- Live op de site, niet in Feitenlijst sectie 3 ----
+  - id: uiterdijken   # niet in sectie 3
+    name: "Melkveehouderij De Uiterdijken (Baarlo)"
+    sector: landbouw
+    system: "509 kWh, aansluiting 3×250 A, 2026"
+    situation: "De zonnepanelen leverden het meest rond het middaguur, wanneer stroom het minst opbrengt en soms negatief is. Het bedrijf verbruikt de hele dag, onder meer voor melkkoeling, en kocht dus op de dure momenten bij."
+    results:
+      - "Friday Battery slaat de middagpiek op en levert die aan de eigen bedrijfsvoering wanneer het bedrijf hem nodig heeft."
+      - "Minder stroom weggeven op goedkope momenten en minder bijkopen op dure: dezelfde panelen leveren meer op."
+    quote: ""
+    learnings: ""
+  - id: roha21   # niet in sectie 3
+    name: "ROHA21 (Rijssen)"
+    sector: commercieel_vastgoed
+    system: "500 kW / 1.018 kWh met Friday Flex, aansluiting 630 kVA, 2026, met partner Holland Energie"
+    situation: "Twee problemen op één aansluiting: een zonnedak waarvan het rendement terugliep, en een huurder die meer wilde afnemen dan de gecontracteerde capaciteit toeliet. Fysiek kon de aansluiting de piek aan, contractueel niet, door netcongestie in de regio."
+    results:
+      - "Zonnestroom wordt opgeslagen in plaats van goedkoop teruggeleverd."
+      - "Vraagt de huurder meer dan het contract toestaat, dan levert de batterij het verschil en blijft de netafname binnen het contract."
+      - "Eén batterij bedient beide kanten: het zonnedak draagt weer bij aan het rendement en de huurder kan groeien zonder netverzwaring."
+    quote: ""
+    learnings: ""
+  - id: kuster_groenlo   # niet in sectie 3
+    name: "Kuster Energy, laadplein Groenlo"
+    sector: transport_logistiek
+    system: "twee batterijsystemen van samen 466 kWh met Friday Flex, aansluiting 600 kW, 8 laadpunten en een solar carport, met partner WSI"
+    situation: "Eén locatie met snelladers voor e-trucks en personenauto's en AC-laders voor taxi's die 's nachts laden. Gelijktijdig ladende trucks geven grote pieken, en schalen moest zonder de hoofdaansluiting te verzwaren. De laadinfra is niet van Friday."
+    results:
+      - "De batterij laadt op goedkope momenten, vangt pieken op en wordt ook op de energiemarkten ingezet."
+      - "Meer voertuigen tegelijk laden zonder overbelasting, en lagere inkoopkosten."
+      - "Een vergoeding voor netbalancering die de terugverdientijd verkort."
+    quote: ""
+    learnings: ""
+  - id: bekker   # niet in sectie 3
+    name: "Bekker (Duitsland)"
+    sector: transport_logistiek
+    system: "250 kW / 509 kWh met Friday Flex, aansluiting 600 kW AC, 12 DC-laadpunten"
+    situation: "Twaalf DC-laadpunten voor vrachtwagens die samen ruim meer vragen dan de 600 kW op de locatie. Verzwaren gaat in Duitsland net zo traag als in Nederland."
+    results:
+      - "Friday Flex verdeelt het vermogen over de punten waar een voertuig staat; de batterij levert het verschil tussen vraag en aansluiting."
+      - "Alle twaalf laadpunten bruikbaar op de bestaande aansluiting."
+      - "De batterij laadt vooraf op de goedkoopste momenten en levert daarbuiten op, wat de kostprijs per kWh verlaagt."
+      - "Een van de eerste locaties van Friday Energy buiten Nederland."
+    quote: ""
+    learnings: ""
+  - id: mainfreight   # niet in sectie 3; nog niet gerealiseerd
+    name: "Mainfreight 's-Heerenberg"
+    sector: transport_logistiek
+    system: "uitbreiding in voorbereiding: van 5 laadpunten op 300 kW met een batterij van 100 kWh naar 8 laadpunten op 600 kW met een batterij van 250 kW / 509 kWh"
+    situation: "De groeiende e-truckvloot loopt tegen zowel het aantal laadpunten als het vermogen aan. De bestaande opstelling is niet van Friday; Friday verzorgt de uitbreiding."
+    results: []   # nog niet gerealiseerd
+    quote: ""
+    learnings: ""
+  - id: kuster_sheerenberg   # niet in sectie 3 (Feitenlijst noemt hem nog als wachtrij)
+    name: "Kuster Energy 's-Heerenberg"
+    sector: transport_logistiek
+    system: "100 kW / 466 kWh met Friday Flex, aansluiting 3×80 A, DC-lader van 150 kW, 2026"   # 466 kWh hoort bij 200 kW: dossiervraag
+    situation: "Een tankstation op een logistiek bedrijventerrein met vraag naar snelladen, maar een aansluiting van 3×80 A die een DC-lader van 150 kW niet toelaat. De laadinfra is niet van Friday."
+    results:
+      - "De aansluiting levert een deel van de 150 kW en de batterij vult 100 kW aan; tussen de laadsessies laadt de batterij weer op via dezelfde aansluiting."
+      - "Snelladen op de bestaande aansluiting, zonder aanvraag voor verzwaring."
+    quote: ""
+    learnings: ""
+  - id: deelen   # niet in sectie 3; Capital-passages weggelaten
+    name: "Melkveehouderij en Kaasboerderij De Deelen (Friesland)"
+    sector: landbouw
+    system: "vijf batterijsystemen, samen 500 kW / 1.160 kWh, met Friday Flex"
+    situation: "Een melkvee- en kaasbedrijf met melkrobots, koeling en ventilatie die dag en nacht draaien, en een flinke zonne-installatie waarvan veel tegen lage of negatieve prijzen werd teruggeleverd."
+    results:
+      - "Geen teruglevering tegen verlies meer."
+      - "Minder afhankelijk van marktschommelingen en de aansluiting maximaal benut."
+    quote: ""
+    learnings: ""
+  - id: dotslash   # niet in sectie 3
+    name: "DotSlash (Utrecht)"
+    sector: commercieel_vastgoed
+    system: "100 kW / 232 kWh met Friday Flex"
+    situation: "Een kantoorterrein met zonnepanelen die vaker opwekten dan het stroomnet kon verwerken, en geen netcapaciteit om laadpunten uit te breiden."
+    results:
+      - "Zonnestroom wordt lokaal opgeslagen en ingezet, ook voor laden op het terrein."
+    quote: ""
+    learnings: ""
+  - id: anker   # niet in sectie 3; ouder systeem buiten de huidige productlijn
+    name: "Jachthaven het Anker (Loosdrecht)"
+    sector: ""          # recreatie, geen vastgestelde sector
+    system: "20 kW / 45 kWh, geplaatst in september 2020"
+    situation: "200 zonnepanelen met 50.000 kWh jaaropwek, maar een aansluiting die daarvoor te klein was; een grotere was duur en onzeker. Later vulde de jachthaven het aan met twee eigen windturbines."
+    results:
+      - "Dichter bij energieneutraal, ook in de winter."
+    quote: ""
+    learnings: ""
+  - id: espel   # niet in sectie 3; mogelijk hetzelfde project als TruSteel, navragen
+    name: "Windturbine Espel"
+    sector: zon_en_windparken
+    system: "300 kW / 696 kWh met Friday Flex"
+    situation: "Een windturbine die op onrendabele momenten leverde en bij negatieve prijzen werd stilgezet, terwijl de vaste kosten doorliepen."
+    results:
+      - "De batterij laadt en ontlaadt op marktprijs en windproductie."
+      - "De turbine is weer rendabel, met hogere benutting van de aansluiting en stabielere inkomsten."
+    quote: ""
+    learnings: ""
+  - id: rotink   # niet in sectie 3
+    name: "Varkenshouderij Luc Rotink (Groenlo)"
+    sector: landbouw
+    system: "drie batterijen, samen 300 kW / 696 kWh, met Friday Flex en Friday Access"
+    situation: "Een bedrijf met 730 zeugen en zo'n 5.000 vleesvarkens dat dag en nacht draait, zonnepanelen die meer opwekken dan direct verbruikt wordt, en groeiende netcongestie."
+    results:
+      - "Friday treedt op als aggregator, met maandelijkse rapportage en uitbetaling."
+      - "Duurzame opwek slim ingezet, financiële ruimte en minder afhankelijkheid van het stroomnet."
+    quote: ""
+    learnings: ""
+  - id: twenflex   # niet in sectie 3
+    name: "Twenflex (Hengelo)"
+    sector: commercieel_vastgoed
+    system: "100 kW / 233 kWh met Friday Flex"
+    situation: "Een kantoorcomplex met constante vraag en zonnepanelen die op momenten meer opwekken dan verbruikt wordt, met teruglevering tegen lage prijzen."
+    results:
+      - "Friday is aggregator en rapporteert de opbrengsten."
+      - "Beter eigen gebruik, extra inkomsten en lagere energiekosten."
+    quote: ""
+    learnings: ""
+  - id: lindenhoff   # niet in sectie 3; Capital-passage weggelaten
+    name: "Lindenhoff (Baambrugge)"
+    sector: ""          # site zegt horeca en recreatie, metatekst zegt boerderij
+    system: "100 kW / 233 kWh met Friday Flex"
+    situation: "Een zonnedak dat soms werd afgeregeld, koeling en verwerking die doorlopen, en elektrisch vervoer dat niet meer binnen de aansluiting paste."
+    results:
+      - "Friday Flex bepaalt elke 12 seconden of de batterij opslaat, levert of vermogen vrijmaakt voor de laadpaal."
+      - "Friday regelt aansluiting, metering en marktverkoop."
+      - "Opwek wordt verkocht wanneer hij iets waard is, en het laden past binnen de bestaande aansluiting."
+    quote: ""
+    learnings: ""
+  - id: ajuin   # niet in sectie 3
+    name: "Ajuin B.V. (Rotterdam)"
+    sector: landbouw
+    system: "modulair systeem van 300 kW / 696 kWh met Friday Flex"
+    situation: "Een uienspecialist sinds 1997, met ruim 30.000 ton per jaar, 24/7 koeling en een grote zonne-installatie, en de vraag hoe je flexibel wordt in een bedrijf dat nooit stilstaat."
+    results:
+      - "Friday Flex houdt rekening met opwek, verbruik, prijzen en balancering."
+      - "Grip op de energiekosten en de koeling het hele jaar op orde."
+    quote: ""
+    learnings: ""
+  - id: conmedra   # niet in sectie 3; financiering door derde weggelaten
+    name: "Conmedra"
+    sector: ""          # kleinzakelijke aansluiting, site zet hem onder industrie en grootverbruik
+    system: "modulair batterijsysteem op een kleinzakelijke aansluiting, staalconstructiebedrijf met 55.000 kWh jaarverbruik"
+    situation: "De SDE-subsidie voor de zonnepanelen vereiste een grootzakelijke aansluiting, en die kosten maakten het project onrendabel."
+    results:
+      - "Conmedra kon op de kleinzakelijke aansluiting blijven; de SDE was niet meer nodig."
+      - "Lagere aansluitkosten en pieken opgevangen."
+    quote: ""
+    learnings: ""
+  - id: nagele   # niet in sectie 3
+    name: "Windturbine Nagele"
+    sector: zon_en_windparken
+    system: "300 kW / 696 kWh met Friday Flex en Friday Access"
+    situation: "Een technisch gezonde windturbine die opwekte op momenten met lage of negatieve prijzen en regelmatig werd stilgezet."
+    results:
+      - "Value stacking: onbalanshandel, negatieve prijzen vermijden en leveren via Friday Access wanneer de prijs gunstig is."
+      - "Hogere benutting en inkomsten uit balanceringsmarkten, met één partij zonder tussenpartijen."
+    quote: ""
+    learnings: ""
+  - id: lijster   # niet in sectie 3
+    name: "Agrarische Onderneming Lijster VOF (Marknesse)"
+    sector: landbouw
+    system: "100 kW / 233 kWh met Friday Flex, met Solar Centrum Nederland"
+    situation: "Een akkerbouwbedrijf met ventilatie en sorteermachines, zonnepanelen die overdag meer leveren dan verbruikt wordt, en netcongestie in Flevoland."
+    results:
+      - "Groter eigen gebruik, minder dure inkoop en geen teruglevering tegen ongunstige tarieven."
+    quote: ""
+    learnings: ""
+  - id: hoogwoud   # niet in sectie 3; Capital-passages weggelaten; 1.396 kWh past niet op de productlijn
+    name: "Tuinbouwbedrijf Hoogwoud"
+    sector: landbouw
+    system: "600 kW / 1.396 kWh met Friday Flex, aansluiting 2.000 kVA"
+    situation: "Een tuinder met een aansluiting van 2.000 kVA (330 kW levering, 1.300 kW teruglevering) en een WKK, waarvan de capaciteit door netcongestie onbenut bleef."
+    results:
+      - "Het systeem wordt ingezet op de energie- en balanceringsmarkten."
+      - "De onbenutte capaciteit van de aansluiting wordt gebruikt."
+    quote: ""
+    learnings: ""
+  - id: renne   # niet in sectie 3
+    name: "Pluimveebedrijf De Renne"
+    sector: landbouw
+    system: "100 kW / 233 kWh met Friday Flex"
+    situation: "Veel zonnepanelen op de staldaken, vrijwel geen eigen verbruik, en een aansluiting met ongebruikte capaciteit."
+    results:
+      - "Friday Flex stuurt op verschillen tussen energie- en balanceringsmarkten."
+      - "Hoger rendement op de zonnepanelen en nieuwe inkomsten: de aansluiting wordt een verdienmodel."
+    quote: ""
+    learnings: ""
+  - id: hovstege   # niet in sectie 3
+    name: "Nova Hovstege"
+    sector: landbouw
+    system: "modulair systeem van 200 kW / 466 kWh met Friday Flex"
+    situation: "Veel zon, weinig gelijktijdigheid met het verbruik, en teruglevering tegen ongunstige tarieven."
+    results:
+      - "Friday Flex speelt in op dagprijzen, negatieve momenten en onbalans."
+      - "Groter eigen gebruik en klaar voor schaalvergroting."
+    quote: ""
+    learnings: ""
+  - id: bac   # niet in sectie 3; 720 kWh past niet op de productlijn, vermogen onbekend
+    name: "Bac Orchids"
+    sector: landbouw
+    system: "720 kWh op een aansluiting van 2 MVA, naast 60 kWp aan zonnepanelen"
+    situation: "Een orchideeënkwekerij van 5,6 hectare met een WKK en ervaring op de balanceringsmarkten, op zoek naar een extra verdienmodel."
+    results:
+      - "Extra rendement los van de teelt en bescherming tegen prijsschommelingen."
+    quote: ""
+    learnings: ""
+  - id: oudwijker   # niet in sectie 3; aansluiting onbekend, onbalansmarkt weggelaten; ouder systeem
+    name: "Kaasmakerij Oudwijker"
+    sector: ""          # aansluiting navragen (kleinverbruik of grootverbruik)
+    system: "batterijen van samen 30 kW / 60 kWh, bij 76 zonnepanelen"
+    situation: "Een kaasmakerij die handgemaakte kazen voor de horeca maakt, met het pasteuriseren van melk als grote stroomvraag. Door netproblemen kon het overschot van de zonnepanelen niet worden teruggeleverd."
+    results:
+      - "Oudwijker kan weer terugleveren en het verbruik is stabieler."
+    quote: ""
+    learnings: ""
+  - id: franico   # niet in sectie 3; 240 kW / 450 kWh past niet op de productlijn
+    name: "Franico"
+    sector: landbouw
+    system: "240 kW / 450 kWh met Friday Flex, aansluiting 2 MVA, naast 110 kWp aan zonnepanelen"
+    situation: "Een kwekerij van irissen, lelies en tulpen met een eigen WKK op zelf geproduceerd biogas, die dus de hele dag stroom produceert. De eigenaar kent de energiemarkt en zag opslag als extra verdienmodel."
+    results:
+      - "Het systeem wordt ingezet op de balancerings- en energiemarkten."
+      - "Een stabiele energievoorziening en een nieuwe inkomstenbron naast de teelt."
+    quote: ""
+    learnings: ""
+  - id: joris   # niet in sectie 3
+    name: "Joris Orchidee"
+    sector: ""          # voormalige kwekerij, site zet hem onder industrie
+    system: "eerst 90 kW / 135 kWh, uitgebreid naar 300 kW / 696 kWh binnen dezelfde aansluiting"
+    situation: "Een voormalige orchideeënkwekerij met zonnepanelen en een grote netaansluiting die na het stoppen met de teelt onbenut bleef. De ondernemer volgde de energiemarkt en zag kansen in de volatiliteit."
+    results:
+      - "Eerst ingezet op de day-ahead-markt, met extra opbrengst op de onbalansmarkt; daarna uitgebreid binnen dezelfde aansluiting."
+      - "Een nieuwe inkomstenbron en optimaal gebruik van de aansluiting, zonder dat de ondernemer er zelf werk aan heeft."
+    quote: ""
+    learnings: ""
+  - id: hemos   # niet in sectie 3; vermogen onbekend, ouder systeem
+    name: "Hemos Machinebouw"
+    sector: ""          # site noemt agrarische sector maar zet hem onder industrie
+    system: "60 kWh met sturingssoftware, op een grootzakelijke aansluiting"
+    situation: "Zonnepanelen besteld, een grootzakelijke aansluiting geïnstalleerd en SDE toegekend, waarna de netbeheerder meldde dat Hemos niet mocht terugleveren. Het project werd daarmee onrendabel."
+    results:
+      - "De zonne-investering is gered: Hemos benut de eigen opwek en bespaart op de piekmomenten."
     quote: ""
     learnings: ""
