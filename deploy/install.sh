@@ -22,8 +22,8 @@ fi
 
 echo "== Pakketten"
 export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
-apt-get install -yq git curl sqlite3 xvfb x11vnc novnc websockify unattended-upgrades fail2ban
+apt-get -o DPkg::Lock::Timeout=900 update -q
+apt-get -o DPkg::Lock::Timeout=900 install -yq git curl sqlite3 xvfb x11vnc novnc websockify unattended-upgrades fail2ban
 systemctl enable --now fail2ban
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
