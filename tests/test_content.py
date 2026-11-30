@@ -1071,3 +1071,12 @@ class NonexistentOfferTests(unittest.TestCase):
         for name in ("draft_buy", "draft_discover", "draft_trust", "review"):
             text = (ROOT / "prompts" / f"{name}.md").read_text(encoding="utf-8").lower()
             self.assertNotIn("battery control scan", text, name)
+
+
+class OfferTests(unittest.TestCase):
+    def test_offers_are_described_and_never_mention_a_fee(self):
+        ids = {offer.id: offer for offer in FACTS.offers}
+        self.assertEqual(set(ids), {"partner", "logistiek_makelaars"})
+        for offer in ids.values():
+            self.assertTrue(offer.description, offer.id)
+            self.assertNotRegex(offer.description.lower(), r"vergoeding|commissie|aandeel|procent|€", offer.id)
