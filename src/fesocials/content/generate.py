@@ -367,8 +367,9 @@ def _cluster_block(gen: Generator, label: str, cluster: Cluster) -> list[str]:
         lines.append(f"  nieuwste item: {cluster.latest.isoformat()} (is het recent, haak dan aan bij wat nu speelt)")
     if cluster.phrases:
         lines.append("  prospect_phrases: " + "; ".join(cluster.phrases))
+    lines.append("  bronfragmenten (geanonimiseerd, soms ingekort; noem ze nooit als bron):")
     for text in gen.content.cluster_texts(cluster, limit=6):
-        lines.append(f"  - {clip(text, 400)}")
+        lines.append(f"  - {clip(text, 1500)}")
     return lines
 
 

@@ -286,7 +286,10 @@ def validate_draft(draft: dict, ctx: ValidationContext) -> list[Issue]:
         if not (ctx.facts.website and url.startswith(ctx.facts.website) and "utm_source=" in url):
             issues.append(Issue("first_comment", "De link in de eerste reactie is niet de eigen website met UTM-parameters."))
 
-    # 10. herhaling van eerdere posts
+    # 10. zakelijk, geen praat over de bron, geen labels
+    issues.extend(_check_voice(body))
+
+    # 11. herhaling van eerdere posts
     issues.extend(_check_repeat(draft, ctx))
 
     # 11. lengte (richtlijn)
@@ -347,6 +350,43 @@ def _mid_sentence_capitals(text: str, allowed: str) -> list[str]:
                 if token.casefold() not in allowed and token not in found:
                     found.append(token)
     return found[:6]
+
+
+_CONSUMER = re.compile(
+    r"\b(thuisbatterij\w*|huishoudens?|particulier\w*|consument\w*|gezinnen|bij je thuis|thuis laden)\b",
+    re.IGNORECASE,
+)
+_META = re.compile(
+    r"\b(afgekapt|ingekort|het artikel|dit artikel|een artikel|ik las|las ik|wat ik lees|volgens (het|een) (artikel|bericht|nieuws\w*)"
+    r"|in het nieuws las|een bericht dat)\b",
+    re.IGNORECASE,
+)
+_LABEL = re.compile(
+    r"^\s*(mijn standpunt|wat ik lees|wat ik zie|kortom|conclusie|het punt is|samengevat|tl;?dr)\s*:",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+def _check_voice(body: str) -> list[Issue]:
+    issues: list[Issue] = []
+    consumer = sorted({m.group(0).lower() for m in _CONSUMER.finditer(body)})
+    if consumer:
+        issues.append(
+            Issue(
+                "consumer",
+                "De post gaat over particulieren (" + ", ".join(consumer) + "). Schrijf voor bedrijven met een "
+                "grootverbruikaansluiting, of laat dat deel weg.",
+            )
+        )
+    meta = sorted({m.group(0).lower() for m in _META.finditer(body)})
+    if meta:
+        issues.append(
+            Issue("meta", "De post praat over zijn bron (" + ", ".join(meta) + "). Schrijf vanuit eigen kennis, zonder naar de bron te verwijzen.")
+        )
+    labels = sorted({m.group(1).lower() for m in _LABEL.finditer(body)})
+    if labels:
+        issues.append(Issue("label", "Labels of tussenkopjes in de tekst (" + ", ".join(labels) + "). Haal ze weg."))
+    return issues
 
 
 def _words(text: str) -> list[str]:

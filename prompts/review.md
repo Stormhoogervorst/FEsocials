@@ -11,6 +11,10 @@ Je krijgt het concept (JSON), de fase, het feitenblad, de gebruikte bron en even
 7. Geen herleidbare personen of klanten uit de input en geen letterlijke forumcitaten?
 8. Klinkt het als een mens met een standpunt, en niet als een brochure of een standaard AI-tekst? Let op openers als "In de snel veranderende wereld", opsommingen als een brochure, superlatieven zonder bewijs en nette maar lege zinnen.
 
+9. Is de post zakelijk? Een post die over of voor particulieren, huishoudens, consumenten of thuisbatterijen gaat, faalt.
+10. Praat de post over zijn eigen bron ("ik las", "het artikel", "afgekapt", "volgens een brancheorganisatie")? Dan faalt hij.
+11. Staan er labels of tussenkopjes in ("Mijn standpunt:", "Wat ik lees:", "Kortom:")? Dan faalt hij.
+
 Daarnaast: een Trust-post over een bezwaar zegt eerlijk wanneer Friday niet past. Een post met uitspraken over rendement, terugverdientijd, levertijd, capaciteit of algoritmes die niet in het feitenblad of het nieuwsitem staan, faalt.
 
 Antwoord met alleen één JSON-object. Geen uitleg, geen markdown. Elk punt dat faalt komt als aparte zin in issues, met het nummer erbij en wat er moet veranderen.

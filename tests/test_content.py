@@ -974,3 +974,28 @@ class ModelSplitTests(unittest.TestCase):
         finally:
             store.close()
             tmp.cleanup()
+class VoiceTests(unittest.TestCase):
+    """De post van 1 december: particulier, praat over zijn bron, en gebruikt labels. Moet afgekeurd worden."""
+
+    BAD = (
+        "Na 2027 stopt de saldering.\n\n"
+        "Wat ik lees: de markt krimpt, terwijl steeds meer huishoudens investeren in batterijopslag. "
+        "Het artikel waar ik dat in las, was afgekapt.\n\n"
+        "Mijn standpunt: een goed ingestelde thuisbatterij kan helpen.\n\n"
+        "Waar loop jij tegenaan?"
+    )
+
+    def test_the_post_from_december_first_is_rejected_on_all_three_points(self):
+        draft = good_text("discover", post_text=self.BAD, hook="Na 2027 stopt de saldering.")
+        found = codes(draft, context("discover"))
+        self.assertTrue({"consumer", "meta", "label"} <= found, found)
+
+    def test_a_business_post_without_source_talk_passes(self):
+        self.assertFalse({"consumer", "meta", "label"} & codes(good_text("discover"), context("discover")))
+
+    def test_every_draft_prompt_carries_the_hard_rules(self):
+        for phase in ("discover", "trust", "buy"):
+            text = (ROOT / "prompts" / f"draft_{phase}.md").read_text(encoding="utf-8")
+            self.assertIn("## Harde regels", text, phase)
+            self.assertIn("thuisbatterijen", text, phase)
+            self.assertIn("afgekapt", text, phase)
