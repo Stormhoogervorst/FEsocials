@@ -23,7 +23,8 @@ fi
 echo "== Pakketten"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-apt-get install -yq git curl sqlite3 xvfb x11vnc novnc websockify unattended-upgrades
+apt-get install -yq git curl sqlite3 xvfb x11vnc novnc websockify unattended-upgrades fail2ban
+systemctl enable --now fail2ban
 dpkg-reconfigure -f noninteractive unattended-upgrades
 
 echo "== Gebruiker $APP_USER"
