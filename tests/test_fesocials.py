@@ -10,7 +10,6 @@ from fesocials.models import CollectOutcome, Signal, StoredSignal
 from fesocials.pipeline import execute, merge_signals
 from fesocials.sources.feeds import parse_feed
 from fesocials.sources.linkedin_public import parse_ddg
-from fesocials.sources.linkedin_session import _company_posts
 from fesocials.sources.reddit import parse_comments, parse_listing
 from fesocials.store import Store
 from fesocials.text import matches_queries
@@ -421,30 +420,6 @@ class ConfigTests(unittest.TestCase):
     def test_missing_file(self):
         with self.assertRaises(ConfigError):
             load_config(ROOT / "nope.yaml")
-
-
-class CompanyPostTests(unittest.TestCase):
-    def test_company_post_must_mention_a_query(self):
-        config = load_config(ROOT / "config.yaml")
-
-        class Post:
-            text = "Netcongestie zet een uitbreiding stil."
-            linkedin_url = "https://www.linkedin.com/feed/update/urn:li:activity:1/"
-            reactions_count = 4
-            comments_count = 1
-
-        class Other:
-            text = "Wij zoeken een office manager voor het team in Utrecht, fulltime."
-            linkedin_url = "https://www.linkedin.com/feed/update/urn:li:activity:2/"
-            reactions_count = 0
-            comments_count = 0
-
-        company = config.companies[0]
-        kept = _company_posts([Post(), Other()], company, config)
-        self.assertEqual(len(kept), 2)
-        self.assertEqual(kept[0].outlet, company.name)
-        self.assertEqual(kept[0].topic_ids, ("netcongestie",))
-        self.assertEqual(kept[1].topic_ids, ())
 
 
 class LinkedInFeedTests(unittest.TestCase):

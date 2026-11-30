@@ -27,7 +27,14 @@ python -m fesocials signals
 
 `run` schrijft nieuwe signalen weg en ververst de brief. `brief` print hem. Een tweede run werkt bestaande links bij en telt ze niet nog een keer als nieuw.
 
-Elke dag om 07:15 draait dezelfde run vanzelf via een macOS-agendataak. De uitvoer komt in `data/daily.log`. Daarvoor moet de LinkedIn-sessie nog geldig zijn. Is die verlopen, dan staat de fout in dat log en haalt de run de rest (nieuws en Reddit) wel op.
+Elke dag om 07:15 draait dezelfde run vanzelf via een macOS-agendataak. Installeren (eenmalig):
+
+```bash
+cp schedule/nl.fesocials.daily.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/nl.fesocials.daily.plist
+```
+
+De paden in de plist wijzen naar deze map. Staat het project elders, pas ze dan aan. De Mac moet aan staan of wakker worden; een gemiste run draait bij het ontwaken. De uitvoer komt in `data/daily.log`. Daarvoor moet de LinkedIn-sessie nog geldig zijn. Is die verlopen, dan staat de fout in dat log en haalt de run de rest (nieuws en Reddit) wel op.
 
 Alleen één bron of één onderwerp:
 
@@ -71,7 +78,7 @@ python -m fesocials run
 
 `login` opent een browservenster. Je logt daar zelf in, inclusief een eventuele controle. De sessie komt in `data/linkedin_session.json`. Die file bevat cookies. Hij staat in `.gitignore`.
 
-Als het ophalen meteen om een login vraagt, zet `linkedin.headless` op `false` en draai `login` opnieuw. Zonder die sessie blijft de feed leeg; de openbare index loopt wel mee.
+`login` en `run` starten Chromium op dezelfde manier. Dat is nodig: LinkedIn trekt de sessie in als de cookies uit een andere browser komen dan waarmee je inlogde, en Cloudflare blokkeert de gewone headless-modus op bedrijfspagina's. Is de sessie toch verlopen, dan draai je `login` opnieuw. Als het ophalen meteen om een login vraagt, zet `linkedin.headless` op `false`. Zonder die sessie blijft de feed leeg; de openbare index loopt wel mee.
 
 De subreddits onder `reddit.subreddits` worden als groep uitgelezen. Posts die over je onderwerp gaan, komen ook bij dat onderwerp. De rest staat in de brief onder Subreddits, zodat je ziet waar de groep het over heeft. Een extra groep voeg je toe in die lijst.
 

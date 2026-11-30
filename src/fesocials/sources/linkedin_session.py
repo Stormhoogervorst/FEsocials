@@ -3,10 +3,11 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import logging
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from urllib.parse import urlencode
 
-from fesocials.config import AppConfig, Company
+from fesocials.config import AppConfig
 from fesocials.errors import SkipSource, SourceFailure
 from fesocials.models import CollectOutcome, Signal
 from fesocials.text import clean, clip, matches_queries
@@ -95,30 +96,70 @@ class LinkedInSessionSource:
         return asyncio.run(_collect(config))
 
 
+@asynccontextmanager
+async def _browser(*, headless: bool, session=None):
+    """Eén manier om Chromium te starten, voor inloggen én ophalen.
+
+    LinkedIn en Cloudflare vergelijken de browser waarmee je inlogt met de browser
+    die daarna de cookies gebruikt. Daarom delen beide dezelfde instellingen. De
+    gewone headless-modus van Playwright wordt door Cloudflare tegengehouden; de
+    nieuwe headless-modus (channel chromium) komt wel door.
+    """
+    try:
+        from playwright.async_api import async_playwright
+    except ImportError as exc:
+        raise SourceFailure(
+            "playwright ontbreekt. Installeer met: pip install -e '.[linkedin]' "
+            "en daarna: playwright install chromium"
+        ) from exc
+    async with async_playwright() as pw:
+        browser = await pw.chromium.launch(
+            headless=headless,
+            channel="chromium",
+            args=["--disable-blink-features=AutomationControlled"],
+        )
+        try:
+            major = browser.version.split(".")[0]
+            context = await browser.new_context(
+                storage_state=str(session) if session else None,
+                user_agent=(
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
+                    f"(KHTML, like Gecko) Chrome/{major}.0.0.0 Safari/537.36"
+                ),
+                viewport={"width": 1280, "height": 900},
+                locale="nl-NL",
+            )
+            page = await context.new_page()
+            yield context, page
+        finally:
+            await browser.close()
+
+
 async def save_linkedin_session(path) -> None:
-    BrowserManager, wait_for_manual_login = _imports()
+    _BrowserManager, wait_for_manual_login = _imports()
     path.parent.mkdir(parents=True, exist_ok=True)
-    async with BrowserManager(headless=False) as browser:
-        await browser.page.goto("https://www.linkedin.com/login", wait_until="domcontentloaded")
+    async with _browser(headless=False) as (context, page):
+        await page.goto("https://www.linkedin.com/login", wait_until="domcontentloaded")
         print("Log in in het browservenster. Dit wacht maximaal 5 minuten.")
-        await wait_for_manual_login(browser.page, timeout=300_000)
-        await browser.save_session(str(path))
+        await wait_for_manual_login(page, timeout=300_000)
+        await page.wait_for_timeout(3000)
+        await context.storage_state(path=str(path))
     path.chmod(0o600)
 
 
 async def _collect(config: AppConfig) -> CollectOutcome:
     logging.getLogger("linkedin_scraper").setLevel(logging.WARNING)
-    BrowserManager, _wait = _imports()
-    from linkedin_scraper import AuthenticationError, CompanyPostsScraper, RateLimitError
+    _imports()
 
     signals: list[Signal] = []
     warnings: list[str] = []
     try:
-        async with BrowserManager(headless=config.linkedin_headless) as browser:
-            await browser.load_session(str(config.linkedin_session))
-            await _ensure_logged_in(browser.page)
+        async with _browser(
+            headless=config.linkedin_headless, session=config.linkedin_session
+        ) as (_context, page):
+            await _ensure_logged_in(page)
             try:
-                feed = await _read_feed(browser.page, config.linkedin_feed_posts)
+                feed = await _read_feed(page, config.linkedin_feed_posts)
             except SourceFailure:
                 raise
             except Exception as exc:
@@ -130,30 +171,19 @@ async def _collect(config: AppConfig) -> CollectOutcome:
                 warnings.append(
                     "feed: geen posts. Zet linkedin.headless op false als het venster leeg blijft."
                 )
-            scraper = CompanyPostsScraper(browser.page)
+            walled = 0
             for index, company in enumerate(config.companies):
-                if index:
-                    await asyncio.sleep(config.linkedin_delay)
+                await asyncio.sleep(config.linkedin_delay)
                 try:
-                    posts = await scraper.scrape(company.url, limit=config.linkedin_posts_per_company)
-                except (AuthenticationError, RateLimitError) as exc:
-                    raise SourceFailure(f"LinkedIn stopte het ophalen: {exc}") from exc
-                except Exception as exc:
+                    await _open(page, company.url.rstrip("/") + "/posts/")
+                    rows = await _read_feed(page, config.linkedin_posts_per_company)
+                except SourceFailure as exc:
+                    walled += 1
                     warnings.append(f"{company.name}: {exc}")
-                    posts = []
-                kept = _company_posts(posts, company, config)
-                if kept:
-                    signals.extend(kept)
+                    if walled >= 2:
+                        warnings.append("bedrijfspagina's overgeslagen: LinkedIn vraagt om een login")
+                        break
                     continue
-                try:
-                    await browser.page.goto(
-                        company.url.rstrip("/") + "/posts/",
-                        wait_until="domcontentloaded",
-                        timeout=45000,
-                    )
-                    rows = await _read_feed(browser.page, config.linkedin_posts_per_company)
-                except SourceFailure:
-                    raise
                 except Exception as exc:
                     warnings.append(f"{company.name}: {exc}")
                     continue
@@ -166,7 +196,7 @@ async def _collect(config: AppConfig) -> CollectOutcome:
             for topic in config.topics:
                 await asyncio.sleep(config.linkedin_delay)
                 try:
-                    found = await _search(browser.page, topic.queries[0], config.linkedin_search_results)
+                    found = await _search(page, topic.queries[0], config.linkedin_search_results)
                 except SourceFailure:
                     raise
                 except Exception as exc:
@@ -191,7 +221,7 @@ async def _collect(config: AppConfig) -> CollectOutcome:
                             config,
                         )
                     )
-            warnings.extend(await _enrich_comments(browser.page, signals, config))
+            warnings.extend(await _enrich_comments(page, signals, config))
     except SourceFailure:
         raise
     except Exception as exc:
@@ -200,34 +230,6 @@ async def _collect(config: AppConfig) -> CollectOutcome:
             hint += " — draai: playwright install chromium"
         raise SourceFailure(hint) from exc
     return CollectOutcome(signals, warnings)
-
-
-def _company_posts(posts, company: Company, config: AppConfig) -> list[Signal]:
-    signals: list[Signal] = []
-    for post in posts:
-        text = clean(getattr(post, "text", "") or "")
-        matched = tuple(topic.id for topic in config.topics if matches_queries(text, topic.queries))
-        if len(text) < 20:
-            continue
-        url = str(getattr(post, "linkedin_url", "") or "")
-        signals.extend(
-            with_comments(
-                Signal(
-                    source="linkedin",
-                    topic_ids=matched,
-                    title=clip(text.split(". ")[0], 180),
-                    body=clip(text, 4000),
-                    url=url,
-                    outlet=company.name,
-                    channel="bedrijf",
-                    score=getattr(post, "reactions_count", None),
-                    comments=getattr(post, "comments_count", None),
-                ),
-                [],
-                config,
-            )
-        )
-    return signals
 
 
 def posts_from_feed(
@@ -367,13 +369,7 @@ async def _expand_visible_comments(page, limit: int) -> None:
 
 async def _search(page, query: str, limit: int) -> list[dict]:
     url = "https://www.linkedin.com/search/results/content/?" + urlencode({"keywords": query})
-    await page.goto(url, wait_until="domcontentloaded", timeout=45000)
-    await page.wait_for_timeout(2500)
-    if _blocked(page.url):
-        raise SourceFailure(
-            "LinkedIn vroeg opnieuw om een login of een controle. Draai fesocials login. "
-            "Zet linkedin.headless op false als het venster meteen dichtvalt."
-        )
+    await _open(page, url)
     kept: list[dict] = []
     seen: set[str] = set()
     for _ in range(min(8, max(3, (limit + 3) // 4))):
@@ -412,8 +408,12 @@ async def _enrich_comments(page, signals: list[Signal], config: AppConfig) -> li
         await asyncio.sleep(config.linkedin_delay)
         try:
             texts = await _read_post_comments(page, signal.url, config.linkedin_comments_per_post)
-        except SourceFailure:
-            raise
+        except SourceFailure as exc:
+            # De posts zijn al binnen. Een muur bij het lezen van reacties mag die niet kwijtmaken.
+            warnings.append(f"reacties: {exc}")
+            rebuilt.append(signal)
+            wanted.clear()
+            continue
         except Exception as exc:
             warnings.append(f"reacties: {exc}")
             rebuilt.append(signal)
@@ -425,12 +425,7 @@ async def _enrich_comments(page, signals: list[Signal], config: AppConfig) -> li
 
 
 async def _read_post_comments(page, url: str, limit: int) -> list[str]:
-    await page.goto(url, wait_until="domcontentloaded", timeout=45000)
-    await page.wait_for_timeout(1500)
-    if _blocked(page.url):
-        raise SourceFailure(
-            "De LinkedIn-sessie is verlopen of geblokkeerd. Draai opnieuw: fesocials login"
-        )
+    await _open(page, url)
     for _ in range(2):
         clicked = await page.evaluate(
             """() => {
@@ -464,13 +459,32 @@ def _post_url(url: str) -> bool:
     )
 
 
-async def _ensure_logged_in(page) -> None:
-    await page.goto("https://www.linkedin.com/feed/", wait_until="domcontentloaded", timeout=45000)
-    await page.wait_for_timeout(1500)
+_POST_SELECTOR = (
+    '[data-testid="expandable-text-box"], .update-components-text, '
+    ".feed-shared-update-v2__commentary"
+)
+
+
+async def _open(page, url: str) -> None:
+    """Opent een pagina en wacht tot de posts er staan, of tot duidelijk is dat ze niet komen."""
+    await page.goto(url, wait_until="domcontentloaded", timeout=45000)
+    # Cloudflare toont eerst een controlepagina die na een paar seconden vanzelf verdwijnt.
+    for _ in range(8):
+        if "just a moment" not in (await page.title()).casefold():
+            break
+        await page.wait_for_timeout(2000)
     if _blocked(page.url):
         raise SourceFailure(
             "De LinkedIn-sessie is verlopen of geblokkeerd. Draai opnieuw: fesocials login"
         )
+    try:
+        await page.wait_for_selector(_POST_SELECTOR, timeout=15000)
+    except Exception:
+        pass
+
+
+async def _ensure_logged_in(page) -> None:
+    await _open(page, "https://www.linkedin.com/feed/")
 
 
 def _blocked(url: str) -> bool:

@@ -70,6 +70,8 @@ class RedditSource:
     def collect(self, config: AppConfig, client) -> CollectOutcome:
         cutoff = datetime.now(timezone.utc) - _WINDOWS[config.reddit_window]
         after = int(cutoff.timestamp())
+        # Zonder datumgrens loopt Arctic Shift bij zoeken in een grote subreddit vast.
+        after_date = cutoff.strftime("%Y-%m-%d")
         signals: list[Signal] = []
         warnings: list[str] = []
         ok = False
@@ -81,13 +83,15 @@ class RedditSource:
             if not first:
                 pause(max(config.request_delay, 3))
             first = False
-            try:
-                return response_json(client.get(url))
-            except SourceFailure as exc:
-                if "HTTP 422" not in str(exc):
-                    raise
-                pause(8)
-                return response_json(client.get(url))
+            # Arctic Shift geeft 422 ("Timeout, slow down") als de server het druk heeft.
+            # Dat is tijdelijk: even wachten en opnieuw proberen.
+            for attempt in range(3):
+                try:
+                    return response_json(client.get(url))
+                except SourceFailure as exc:
+                    if not any(code in str(exc) for code in ("HTTP 422", "HTTP 429")) or attempt == 2:
+                        raise
+                    pause(8 * (attempt + 1))
 
         for subreddit in subreddits:
             try:
@@ -112,12 +116,15 @@ class RedditSource:
                 for query in topic.queries:
                     try:
                         payload = fetch(
-                            _arctic_posts_url(subreddit, config.reddit_per_query, title=query)
+                            _arctic_posts_url(
+                                subreddit, config.reddit_per_query, title=query, after=after_date
+                            )
                         )
                         found = parse_pullpush_submissions(payload)
                     except SourceFailure as exc:
                         warnings.append(f"{topic.id} / r/{subreddit} / {query}: {exc}")
-                        continue
+                        # De server houdt het niet vol: de rest voor deze subreddit slaan we over.
+                        break
                     ok = True
                     posts.extend(post for post in found if _recent(post.created_at, cutoff))
             if topic.queries:
@@ -133,19 +140,24 @@ class RedditSource:
                     ok = True
                     posts.extend(post for post in found if _recent(post.created_at, cutoff))
             comments: list[RedditComment] = []
+            comment_failed: set[str] = set()
             for query in topic.queries:
                 for subreddit in subreddits:
+                    if subreddit in comment_failed:
+                        continue
                     try:
                         payload = fetch(
                             _arctic_comments_url(
                                 subreddit,
                                 query,
                                 max(12, config.reddit_comment_threads * 2),
+                                after=after_date,
                             )
                         )
                         found_comments = parse_pullpush_comments(payload)
                     except SourceFailure as exc:
                         warnings.append(f"{topic.id} / r/{subreddit} / reacties / {query}: {exc}")
+                        comment_failed.add(subreddit)
                         continue
                     ok = True
                     comments.extend(item for item in found_comments if _recent(item.created_at, cutoff))
@@ -385,15 +397,21 @@ def _listing_signals(posts: list[RedditPost], subreddit: str, config: AppConfig)
     return signals
 
 
-def _arctic_posts_url(subreddit: str, limit: int, title: str | None = None) -> str:
+def _arctic_posts_url(
+    subreddit: str, limit: int, title: str | None = None, after: str | None = None
+) -> str:
     params = {"subreddit": subreddit, "limit": str(limit), "sort": "desc"}
     if title:
         params["title"] = title
+        if after:
+            params["after"] = after
     return "https://arctic-shift.photon-reddit.com/api/posts/search?" + urlencode(params)
 
 
-def _arctic_comments_url(subreddit: str, body: str, limit: int) -> str:
+def _arctic_comments_url(subreddit: str, body: str, limit: int, after: str | None = None) -> str:
     params = {"subreddit": subreddit, "body": body, "limit": str(limit), "sort": "desc"}
+    if after:
+        params["after"] = after
     return "https://arctic-shift.photon-reddit.com/api/comments/search?" + urlencode(params)
 
 
