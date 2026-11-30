@@ -106,9 +106,10 @@ def _generator(config: AppConfig, content: ContentStore) -> Generator:
     settings = load_content(config.root)
     try:
         llm = make_llm(config.root, settings.plan.llm)
+        writer = make_llm(config.root, settings.plan.llm, role="writer")
     except ConfigError as exc:
         raise SystemExit(str(exc)) from exc
-    return Generator(config.root, settings, content, llm)
+    return Generator(config.root, settings, content, llm, writer)
 
 
 def _refresh(gen: Generator, limit: int) -> None:
@@ -378,7 +379,7 @@ def cmd_learn(args) -> int:
         if not args.no_sync:
             _sync(config, content)
         gen = _generator(config, content)
-        lessons = learn(content, gen.llm, gen.prompt("learn"), today=_today())
+        lessons = learn(content, gen.pen, gen.prompt("learn"), today=_today())
         if not lessons:
             print("Te weinig feedback om iets te leren (minstens 3 concepten met een emoji of cijfers). Niets veranderd.")
             return 0

@@ -53,7 +53,12 @@ class Generator:
     root: Path
     settings: ContentSettings
     content: ContentStore
-    llm: LLM
+    llm: LLM  # indelen en clusteren
+    writer: LLM | None = None  # schrijven en controleren; zonder writer doet llm alles
+
+    @property
+    def pen(self) -> LLM:
+        return self.writer or self.llm
 
     def prompt(self, name: str) -> str:
         return load_prompt(self.root, name)
@@ -159,7 +164,7 @@ def generate_draft(gen: Generator, selection: Selection) -> dict:
     for attempt in range(attempts):
         user = build_user_message(gen, selection, problems)
         try:
-            raw = ask_json(gen.llm, system, user, max_tokens=6000)
+            raw = ask_json(gen.pen, system, user, max_tokens=6000)
         except LLMError as exc:
             problems = [f"Het model gaf geen bruikbaar antwoord ({exc})."]
             continue
@@ -427,7 +432,7 @@ def llm_review(gen: Generator, selection: Selection, draft: dict, ctx: Validatio
     parts.append("Concept:")
     parts.append(json.dumps(body, ensure_ascii=False, indent=1))
     try:
-        data = ask_json(gen.llm, system, "\n".join(parts), max_tokens=3000)
+        data = ask_json(gen.pen, system, "\n".join(parts), max_tokens=3000)
     except LLMError:
         return ["De review kon niet draaien. Controleer dit concept zelf."]
     if data.get("passed") is True:

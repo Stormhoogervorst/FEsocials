@@ -11,11 +11,11 @@ python3 -m venv .venv && .venv/bin/pip install -e .
 
 Niet in git (map `data/`, staat in `.gitignore`), dus zelf aanmaken:
 
-- `data/anthropic_key.txt`: Anthropic API-sleutel (of env `ANTHROPIC_API_KEY`). Model staat in `config/content_plan.yaml` (`claude-haiku-5-5`, geen `temperature` meegeven: wordt geweigerd).
+- `data/anthropic_key.txt`: Anthropic API-sleutel (of env `ANTHROPIC_API_KEY`). Modellen staan in `config/content_plan.yaml`: `model` (`claude-haiku-5-5`) deelt signalen in en clustert, `writer_model` (`claude-sonnet-5-5`, min. 16000 max_tokens, timeout 300 s) schrijft, controleert en maakt lessen. Geen `temperature` meegeven: wordt geweigerd.
 - `data/slack_webhook_test.txt` (en later de live-webhook): Slack incoming webhook.
 - LinkedIn-sessie: `fesocials` login-commando (zie README); de database `data/signals.db` wordt opnieuw opgebouwd door de scrapers.
 
-Tests: `.venv/bin/python -m unittest discover -s tests` (76 tests, LLM en Slack zijn gemockt).
+Tests: `.venv/bin/python -m unittest discover -s tests` (78 tests, LLM en Slack zijn gemockt).
 
 ## Onderdelen
 

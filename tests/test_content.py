@@ -942,3 +942,35 @@ class WeeklyPostsTests(unittest.TestCase):
         finally:
             store.close()
             tmp.cleanup()
+
+
+class ModelSplitTests(unittest.TestCase):
+    def test_classify_uses_the_cheap_model_and_writing_uses_the_writer_model(self):
+        from fesocials.content.llm import make_llm
+
+        plan_llm = dict(PLAN.llm)
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test", "LLM_MODEL": "", "WRITER_MODEL": ""}):
+            classify = make_llm(ROOT, plan_llm)
+            writer = make_llm(ROOT, plan_llm, role="writer")
+        self.assertEqual(classify.model, "claude-haiku-5-5")
+        self.assertEqual(writer.model, "claude-sonnet-5-5")
+        self.assertGreaterEqual(writer._min_tokens, 16000)
+        self.assertEqual(writer._timeout, 300)
+        without = {k: v for k, v in plan_llm.items() if k != "writer_model"}
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "test", "LLM_MODEL": "", "WRITER_MODEL": ""}):
+            self.assertEqual(make_llm(ROOT, without, role="writer").model, "claude-haiku-5-5")
+
+    def test_drafts_and_review_go_to_the_writer_and_never_to_the_classifier(self):
+        tmp, store, content = make_env()
+        try:
+            seed_cluster(store, content, phase="discover", theme="markt_context", label="uitleg netcongestie", n=3)
+            seed_cluster(store, content, phase="trust", theme="rendement_risico", label="prijzen vallen tegen", n=4, pain=3, evidence=True)
+            writer = GenerationTests.llm(self)
+            classifier = FakeLLM([])  # elke aanroep hierop zou een AssertionError geven
+            results = plan_week(Generator(ROOT, SETTINGS, content, classifier, writer), d("2026-12-01"))
+            self.assertTrue(all(r.draft for r in results))
+            self.assertEqual(classifier.calls, [])
+            self.assertTrue(writer.calls)
+        finally:
+            store.close()
+            tmp.cleanup()
