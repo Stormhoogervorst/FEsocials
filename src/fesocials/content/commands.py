@@ -72,6 +72,7 @@ def register(commands) -> None:
 
     feedback = sub.add_parser("feedback", help="Lees de feedback (emoji en thread) op de concepten uit Slack")
     feedback.add_argument("--days", type=int, default=60, help="Hoe ver terug in Slack (dagen)")
+    feedback.add_argument("--verbose", action="store_true", help="Toon per concept welke leveringen en emoji er zijn")
     feedback.set_defaults(func=cmd_feedback)
 
     learn = sub.add_parser("learn", help="Lees de feedback en maak er lessen van voor de volgende concepten")
@@ -353,7 +354,7 @@ def cmd_deliver(args) -> int:
         store.close()
 
 
-def _sync(config: AppConfig, content: ContentStore, days: int = 60) -> bool:
+def _sync(config: AppConfig, content: ContentStore, days: int = 60, verbose: bool = False) -> bool:
     reader = make_reader(config.root)
     if reader is None:
         print(
@@ -361,7 +362,7 @@ def _sync(config: AppConfig, content: ContentStore, days: int = 60) -> bool:
             "Zet SLACK_BOT_TOKEN en SLACK_CHANNEL_ID (of data/slack_bot_token.txt en data/slack_channel_id.txt)."
         )
         return False
-    report = sync_feedback(content, reader, days=days)
+    report = sync_feedback(content, reader, days=days, log=print if verbose else None)
     statuses = ", ".join(f"{n} {status}" for status, n in sorted(report.statuses.items())) or "nog geen"
     print(f"Slack: {report.concepts} concepten gevonden, {report.with_feedback} met feedback ({statuses}).")
     return True
@@ -372,7 +373,7 @@ def cmd_feedback(args) -> int:
     config = _config(args)
     store, content = _open(config)
     try:
-        _sync(config, content, args.days)
+        _sync(config, content, args.days, args.verbose)
         return 0
     finally:
         store.close()
