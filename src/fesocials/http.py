@@ -38,7 +38,13 @@ class Client:
     def get(self, url: str, headers: dict[str, str] | None = None):
         if self._session is None:
             raise SourceFailure("HTTP-sessie is niet geopend.")
-        response = self._session.get(url, headers=headers or {})
+        try:
+            response = self._session.get(url, headers=headers or {})
+        except SourceFailure:
+            raise
+        except Exception as exc:  # time-out, verbinding weg: één verzoek mislukt, niet de hele bron
+            message = str(exc).split(". See https://curl.se")[0]
+            raise SourceFailure(f"{type(exc).__name__} voor {url}: {message[:200]}") from exc
         status = int(response.status or 0)
         if status >= 400:
             raise SourceFailure(f"HTTP {status} voor {url}")

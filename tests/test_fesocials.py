@@ -547,3 +547,41 @@ class SiteTests(unittest.TestCase):
             path.write_text(text.replace('url: "https://energeia.nl/feed"', 'url: "energeia.nl/feed"'), encoding="utf-8")
             with self.assertRaises(ConfigError):
                 load_config(path)
+
+
+class ClientErrorTests(unittest.TestCase):
+    def test_a_timeout_becomes_a_source_failure_so_the_rest_of_the_source_continues(self):
+        from fesocials.http import Client
+
+        class Session:
+            def get(self, url, headers=None):
+                raise TimeoutError("Failed to perform, curl: (28) Operation timed out. See https://curl.se/x")
+
+        client = Client.__new__(Client)
+        client._session = Session()
+        with self.assertRaises(SourceFailure) as caught:
+            client.get("https://arctic-shift.test/api")
+        self.assertIn("TimeoutError", str(caught.exception))
+        self.assertNotIn("curl.se", str(caught.exception))
+
+
+class RedditTimeoutTests(unittest.TestCase):
+    def test_after_three_timeouts_in_a_row_the_rest_of_reddit_is_skipped_quickly(self):
+        from dataclasses import replace
+        from unittest import mock
+
+        from fesocials.sources import reddit as reddit_module
+        from fesocials.sources.reddit import RedditSource
+
+        config = load_config(Path(__file__).resolve().parents[1] / "config.yaml")
+        calls: list[str] = []
+
+        class Client:
+            def get(self, url, headers=None):
+                calls.append(url)
+                raise SourceFailure(f"TimeoutError voor {url}: Operation timed out")
+
+        with mock.patch.object(reddit_module, "pause"):
+            with self.assertRaises(SourceFailure):
+                RedditSource().collect(replace(config, request_delay=0), Client())
+        self.assertLessEqual(len(calls), 3)  # niet tientallen keren 30 seconden wachten
