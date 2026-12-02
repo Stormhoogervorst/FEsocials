@@ -78,8 +78,12 @@ class RedditSource:
         first = True
         subreddits = _configured_subreddits(config)
 
+        timeouts = 0  # opeenvolgende time-outs: ligt de index plat, dan de rest overslaan
+
         def fetch(url: str):
-            nonlocal first
+            nonlocal first, timeouts
+            if timeouts >= 3:
+                raise SourceFailure("Arctic Shift reageert niet (drie time-outs op rij); rest van Reddit overgeslagen")
             if not first:
                 pause(max(config.request_delay, 3))
             first = False
@@ -87,9 +91,16 @@ class RedditSource:
             # Dat is tijdelijk: even wachten en opnieuw proberen.
             for attempt in range(3):
                 try:
-                    return response_json(client.get(url))
+                    payload = response_json(client.get(url))
+                    timeouts = 0
+                    return payload
                 except SourceFailure as exc:
-                    if not any(code in str(exc) for code in ("HTTP 422", "HTTP 429")) or attempt == 2:
+                    timed_out = "Timeout" in str(exc) or "timed out" in str(exc)
+                    if timed_out:
+                        timeouts += 1
+                        if timeouts >= 3:
+                            raise
+                    if not (timed_out or any(code in str(exc) for code in ("HTTP 422", "HTTP 429"))) or attempt == 2:
                         raise
                     pause(8 * (attempt + 1))
 
