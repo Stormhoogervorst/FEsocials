@@ -119,7 +119,16 @@ def _generator(config: AppConfig, content: ContentStore) -> Generator:
         raise SystemExit(str(exc)) from exc
     if not knowledge:
         print("Let op: geen kennisbundel gevonden (data/kennisbundel.md); de posts worden zonder canon geschreven.")
-    return Generator(config.root, settings, content, llm, writer, knowledge)
+    briefings: dict[str, str] = {}
+    for focus in settings.plan.focus:
+        if not focus.briefing:
+            continue
+        path = config.root / focus.briefing
+        if path.exists():
+            briefings[focus.id] = path.read_text(encoding="utf-8")
+        else:
+            print(f"Let op: briefing voor {focus.label} ontbreekt ({focus.briefing}); de focuspost wordt zonder briefing geschreven.")
+    return Generator(config.root, settings, content, llm, writer, knowledge, briefings)
 
 
 def _refresh(gen: Generator, limit: int) -> None:

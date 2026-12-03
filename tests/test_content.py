@@ -1317,3 +1317,68 @@ class SocialApiTests(unittest.TestCase):
         self.assertEqual(captured["body"], {"text": "Tekst."})
         for forbidden in ("publish_now", "scheduled_at", "targets"):
             self.assertNotIn(forbidden, captured["body"])
+
+
+class FocusTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp, self.store, self.content = make_env()
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def tag(self, label, topic):
+        cluster = next(c for c in self.content.clusters() if c.label == label)
+        for signal_id in cluster.item_ids:
+            self.store.conn.execute("INSERT OR IGNORE INTO signal_topics (signal_id, topic_id) VALUES (?, ?)", (signal_id, topic))
+        self.store.conn.commit()
+
+    def test_one_focus_post_per_week_on_the_day_of_the_cycle_week(self):
+        planner = Planner(PLAN, FACTS, self.content)
+        focus = PLAN.focus[0]
+        self.assertEqual(focus.id, "logistiek_makelaars")
+        for start in ("2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22"):
+            slots = slots_for_week(PLAN, d(start))
+            hits = [s for s in slots if planner.focus_for(s)]
+            self.assertEqual(len(hits), 1, start)
+        after = slots_for_week(PLAN, focus.until + timedelta(days=7))
+        self.assertFalse(any(planner.focus_for(s) for s in after))  # na de einddatum geen focus meer
+
+    def test_the_focus_slot_prefers_a_zero_emission_source_over_a_bigger_cluster(self):
+        seed_cluster(self.store, self.content, phase="discover", theme="markt_context", label="groot onderwerp", n=6, pain=3)
+        seed_cluster(self.store, self.content, phase="discover", theme="proces", label="ze-zone onderwerp", n=2, pain=1)
+        self.tag("ze-zone onderwerp", "zero_emissie")
+        tuesday = slots_for_week(PLAN, d("2026-12-01"))[0]
+        selection = Planner(PLAN, FACTS, self.content).select(tuesday)
+        self.assertIsNotNone(selection.focus)
+        self.assertEqual(selection.cluster.label, "ze-zone onderwerp")
+
+    def test_a_focus_buy_post_uses_the_offer_for_logistiek_makelaars(self):
+        friday = next(s for s in slots_for_week(PLAN, d("2026-12-22")) if s.weekday == "fri")
+        self.assertEqual(friday.cycle_week, 4)
+        selection = Planner(PLAN, FACTS, self.content).select(friday)
+        self.assertEqual((selection.buy.kind, selection.buy.id), ("offer", "logistiek_makelaars"))
+
+    def test_the_briefing_goes_along_only_for_the_focus_post_and_slack_names_the_audience(self):
+        from fesocials.content.deliver import posts_messages
+
+        seed_cluster(self.store, self.content, phase="discover", theme="markt_context", label="uitleg netcongestie", n=3)
+        seed_cluster(self.store, self.content, phase="trust", theme="rendement_risico", label="prijzen vallen tegen", n=4, pain=3, evidence=True)
+        contexts: dict[str, str] = {}
+
+        class Recorder(FakeLLM):
+            def complete(inner, system, user, *, max_tokens=None, context=""):
+                if "Je bent de eindredacteur" in system:
+                    return json.dumps({"passed": True, "issues": []})
+                contexts[phase_of(system)] = context
+                return json.dumps(raw_for(phase_of(system)))
+
+        gen = Generator(ROOT, SETTINGS, self.content, Recorder([]), None, "BUNDEL", {"logistiek_makelaars": "BRIEFING"})
+        results = plan_week(gen, d("2026-12-01"))
+        self.assertIn("BRIEFING", contexts["discover"])  # dinsdag in cyclusweek 1 is de focuspost
+        self.assertNotIn("BRIEFING", contexts["trust"])
+        self.assertIn("voor logistiek makelaars", posts_messages(results)[1]["text"])
+
+    def test_the_offer_never_calls_the_makelaar_a_partner(self):
+        offer = FACTS.offer("logistiek_makelaars")
+        self.assertNotIn("partner", f"{offer.name} {offer.description}".lower())

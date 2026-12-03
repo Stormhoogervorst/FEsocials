@@ -124,6 +124,20 @@ class Rotation:
 
 
 @dataclass(frozen=True)
+class Focus:
+    """Een doelgroep die tot een einddatum elke week één post krijgt."""
+
+    id: str
+    label: str
+    until: date
+    weekdays: tuple[str, ...]  # per cyclusweek (1 tot 4): op welke dag de focuspost valt
+    topics: tuple[str, ...] = ()  # onderwerpen waaruit bij voorkeur een bron komt
+    offer: str = ""  # aanbod voor een Buy-post
+    briefing: str = ""  # pad naar een interne briefing (niet in git), gaat mee als context
+    instruction: str = ""  # korte opdracht voor de schrijver
+
+
+@dataclass(frozen=True)
 class PlanConfig:
     timezone: str
     posts_per_week: int
@@ -141,6 +155,7 @@ class PlanConfig:
     utm: dict[str, str]
     llm: dict = field(default_factory=dict)
     knowledge: dict = field(default_factory=dict)
+    focus: tuple[Focus, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -306,4 +321,31 @@ def load_plan(path: Path) -> PlanConfig:
         utm={str(k): str(v) for k, v in (raw.get("utm") or {}).items()},
         llm=raw.get("llm") or {},
         knowledge=raw.get("knowledge") or {},
+        focus=_focus(raw.get("focus") or []),
     )
+
+
+def _focus(raw: object) -> tuple[Focus, ...]:
+    if not isinstance(raw, list):
+        raise ConfigError("focus moet een lijst zijn.")
+    out: list[Focus] = []
+    for index, item in enumerate(raw, start=1):
+        if not isinstance(item, dict) or not item.get("id") or not item.get("until"):
+            raise ConfigError(f"focus {index}: id en until zijn nodig.")
+        weekdays = tuple(str(d) for d in item.get("weekdays_by_cycle_week") or [])
+        if len(weekdays) != 4 or any(d not in WEEKDAYS for d in weekdays):
+            raise ConfigError(f"focus {item['id']}: weekdays_by_cycle_week moet vier dagen hebben (tue, thu, fri, ...).")
+        until = item["until"]
+        out.append(
+            Focus(
+                id=str(item["id"]),
+                label=str(item.get("label") or item["id"]),
+                until=until if isinstance(until, date) else date.fromisoformat(str(until)),
+                weekdays=weekdays,
+                topics=tuple(str(t) for t in item.get("topics") or []),
+                offer=str(item.get("offer") or ""),
+                briefing=str(item.get("briefing") or ""),
+                instruction=str(item.get("instruction") or "").strip(),
+            )
+        )
+    return tuple(out)

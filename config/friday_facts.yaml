@@ -39,17 +39,20 @@ offers:   # alleen aanbod dat Friday echt heeft; verwijs nooit naar iets dat hie
       analyse, businesscase en een eigen techniekteam. Welke rol de partner neemt, bepalen we samen in
       een intake: het contact aandragen, zelf aan tafel blijven, of het onder eigen merk voeren. De
       partner heeft één vast aanspreekpunt. De lezer van deze post is de partner, niet de eindklant.
-  # Bron: concepttekst voor de pagina Logistiek makelaars (staat nog op staging, niet live). Geen vergoeding noemen.
+  # Bron: concepttekst pagina Logistiek makelaars (staging) en de contentbriefing (december 2026).
+  # Geen partnertaal richting de makelaar, geen vergoeding, geen aanbeveling door een gemeente.
   - id: logistiek_makelaars
-    name: "Partner van logistiek makelaars bij netcongestie"
+    name: "Voor logistiek makelaars: laden op de aansluiting die er al is"
     description: >-
-      Voor logistiek makelaars met een ondernemer wiens aansluiting het laden van elektrische
-      bestelwagens of vrachtwagens niet aankan. De makelaar legt het dossier bij Friday Energy neer.
-      Met toestemming van de ondernemer brengen wij zijn situatie in kaart, maken een ontwerp en een
-      businesscase, en leveren laadinfrastructuur, batterij en sturing als één werkend geheel. De
-      makelaar hoort hoe het dossier afloopt; past het niet bij ons, dan hoort hij dat snel, met de reden
-      erbij. De makelaar blijft de onafhankelijke adviseur. Een ontheffing netcongestie geeft tijd;
-      wij zorgen dat die tijd een overstap oplevert. De lezer van deze post is de makelaar.
+      Voor logistiek makelaars: de onafhankelijke adviseurs die ondernemers helpen met de overstap
+      naar emissievrije stadslogistiek (geen vastgoedmakelaars). Loopt een ondernemer met een vloot
+      op een eigen terrein vast omdat de aansluiting het laden niet aankan, dan kan de makelaar het
+      dossier bij Friday Energy neerleggen. Met toestemming van de ondernemer brengen wij zijn
+      situatie in kaart: hoeveel voertuigen, welke aansluiting, wanneer er geladen wordt. Daarna
+      leveren wij laadinfrastructuur, batterij en sturing als één werkend geheel. De makelaar hoort
+      hoe het dossier afloopt, als de ondernemer instemt; past het niet, dan hoort hij dat snel, met
+      de reden erbij. De makelaar blijft de onafhankelijke adviseur. Bij één of twee bestelauto's is
+      een batterij zelden nodig. De lezer van deze post is de makelaar.
 ctas:
   discover: "open vraag aan de lezer"
   trust: "Wil je weten hoe dit bij jouw situatie uitpakt? Stuur me een bericht."

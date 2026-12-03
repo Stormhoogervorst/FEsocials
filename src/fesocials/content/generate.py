@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
@@ -58,6 +58,14 @@ class Generator:
     llm: LLM  # indelen en clusteren
     writer: LLM | None = None  # schrijven en controleren; zonder writer doet llm alles
     knowledge: str = ""  # de kennisbundel (canon en werkwijze), vaste context bij schrijven en review
+    briefings: dict = field(default_factory=dict)  # focus-id -> interne briefing (niet in git)
+
+    def context(self, selection: Selection) -> str:
+        """Kennisbundel, plus de briefing van de focus als deze post voor een speciale doelgroep is."""
+        brief = self.briefings.get(selection.focus.id, "") if selection.focus else ""
+        if not brief:
+            return self.knowledge
+        return f"{self.knowledge}\n\n# Briefing voor deze doelgroep: {selection.focus.label}\n\n{brief}"
 
     @property
     def pen(self) -> LLM:
@@ -190,6 +198,8 @@ def selection_info(selection: Selection) -> dict:
         "notes": list(selection.notes),
         "rubric": selection.rubric,
         "weekday": selection.slot.weekday,
+        "focus": selection.focus.id if selection.focus else "",
+        "focus_label": selection.focus.label if selection.focus else "",
         "cycle_week": selection.slot.cycle_week,
     }
 
@@ -216,7 +226,7 @@ def generate_draft(gen: Generator, selection: Selection) -> dict:
     for attempt in range(attempts):
         user = build_user_message(gen, selection, problems)
         try:
-            raw = ask_json(gen.pen, system, user, max_tokens=6000, context=gen.knowledge)
+            raw = ask_json(gen.pen, system, user, max_tokens=6000, context=gen.context(selection))
         except LLMError as exc:
             problems = [f"Het model gaf geen bruikbaar antwoord ({exc})."]
             continue
@@ -392,6 +402,14 @@ def build_user_message(gen: Generator, selection: Selection, problems: list[str]
         lines.append(f"Casus voor de carrousel (alleen deze case): {_case_block(selection.trust_case)}")
     if selection.buy:
         lines.extend(_buy_block(gen, selection))
+    if selection.focus:
+        focus = selection.focus
+        lines.append("")
+        lines.append(f"Doelgroep van deze post: {focus.label}. Schrijf voor deze lezer.")
+        if focus.instruction:
+            lines.append(focus.instruction)
+        if gen.briefings.get(focus.id):
+            lines.append("Volg de briefing voor deze doelgroep bovenaan. Wat daar [INTERN] heet, komt nooit in de post.")
     lines.extend(_history_block(gen, selection))
     lines.append("")
     lines.append("Alleen platte tekst: geen carrousel, poll of grafiek, geen link, first_comment is null.")
@@ -507,7 +525,7 @@ def llm_review(gen: Generator, selection: Selection, draft: dict, ctx: Validatio
     parts.append("Concept:")
     parts.append(json.dumps(body, ensure_ascii=False, indent=1))
     try:
-        data = ask_json(gen.pen, system, "\n".join(parts), max_tokens=3000, context=gen.knowledge)
+        data = ask_json(gen.pen, system, "\n".join(parts), max_tokens=3000, context=gen.context(selection))
     except LLMError:
         return ["De review kon niet draaien. Controleer dit concept zelf."]
     if data.get("passed") is True:

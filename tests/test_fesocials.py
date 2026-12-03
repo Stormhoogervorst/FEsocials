@@ -585,3 +585,47 @@ class RedditTimeoutTests(unittest.TestCase):
             with self.assertRaises(SourceFailure):
                 RedditSource().collect(replace(config, request_delay=0), Client())
         self.assertLessEqual(len(calls), 3)  # niet tientallen keren 30 seconden wachten
+
+
+class PageTests(unittest.TestCase):
+    HTML = """<html><head><title>Ontheffing netcongestie | RDW</title></head><body>
+    <header><nav>Menu Home Contact</nav></header>
+    <main><h1>Ontheffing bij overbelast stroomnet</h1><p>""" + ("Kunt u door netcongestie niet laden voor uw bestelauto in de zero-emissiezone? " * 5) + """</p></main>
+    <footer>Privacy Cookies</footer></body></html>"""
+
+    def test_main_text_without_menu_and_footer_with_the_configured_topics(self):
+        from dataclasses import replace
+
+        from fesocials.config import Page
+        from fesocials.sources.pages import PageSource
+
+        class Response:
+            def __init__(self, body):
+                self.body = body
+
+        class Client:
+            def get(self, url, headers=None):
+                if "kapot" in url:
+                    raise SourceFailure("HTTP 404")
+                return Response(PageTests.HTML)
+
+        config = replace(
+            load_config(Path(__file__).resolve().parents[1] / "config.yaml"),
+            request_delay=0,
+            pages=(Page("RDW", "https://rdw.test/ontheffing", ("zero_emissie",)), Page("Kapot", "https://kapot.test/x")),
+        )
+        outcome = PageSource().collect(config, Client())
+        self.assertEqual(len(outcome.signals), 1)
+        signal = outcome.signals[0]
+        self.assertEqual(signal.title, "Ontheffing netcongestie | RDW")
+        self.assertIn("overbelast stroomnet", signal.body)
+        self.assertNotIn("Menu", signal.body)
+        self.assertNotIn("Cookies", signal.body)
+        self.assertIn("zero_emissie", signal.topic_ids)
+        self.assertIn("netcongestie", signal.topic_ids)
+        self.assertTrue(any("Kapot" in w for w in outcome.warnings))
+
+    def test_the_config_has_the_zero_emission_pages(self):
+        config = load_config(Path(__file__).resolve().parents[1] / "config.yaml")
+        self.assertGreaterEqual(len(config.pages), 15)
+        self.assertTrue(any("rdw.nl" in p.url for p in config.pages))
