@@ -12,6 +12,7 @@ from fesocials.errors import ConfigError, SourceFailure
 from fesocials.models import RunReport
 from fesocials.pipeline import execute
 from fesocials.slack import deliver, slack_messages, webhook_url
+from fesocials.sources.pages import PageSource
 from fesocials.sources.sites import SiteSource
 from fesocials.sources import (
     LinkedInPublicSource,
@@ -31,7 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
 
     run = commands.add_parser("run", help="Haal bronnen op en werk database en brief bij")
-    run.add_argument("--only", help="news, sites, reddit, linkedin, linkedin-open of linkedin-session")
+    run.add_argument("--only", help="news, sites, pages, reddit, linkedin, linkedin-open of linkedin-session")
     run.add_argument("--topic", help="Alleen dit onderwerp ophalen")
     run.add_argument("--days", type=int, help="Venster voor de brief, in dagen")
     run.set_defaults(func=cmd_run)
@@ -166,6 +167,7 @@ def _sources(only: str | None):
     catalog = {
         "news": NewsSource(),
         "sites": SiteSource(),
+        "pages": PageSource(),
         "reddit": RedditSource(),
         "linkedin-open": LinkedInPublicSource(),
         "linkedin-session": LinkedInSessionSource(),
@@ -182,7 +184,7 @@ def _sources(only: str | None):
         elif name in catalog:
             names.append(name)
         else:
-            known = "news, sites, reddit, linkedin, linkedin-open, linkedin-session"
+            known = "news, sites, pages, reddit, linkedin, linkedin-open, linkedin-session"
             raise SystemExit(f"onbekende bron '{name}'. Kies uit: {known}")
     return [catalog[name] for name in dict.fromkeys(names)]
 

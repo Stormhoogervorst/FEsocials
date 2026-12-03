@@ -122,7 +122,8 @@ def posts_messages(results: list[SlotResult]) -> list[dict]:
         )
     messages = [_plain(intro)]
     for index, row in enumerate(rows, start=1):
-        head = f"Post {index} van {len(rows)} · plaatsen op {_day(row.slot_date, _weekday_key(row))} · {MARKER} {row.slot_date.isoformat()}"
+        audience = f" · voor {row.selection['focus_label']}" if row.selection.get("focus_label") else ""
+        head = f"Post {index} van {len(rows)}{audience} · plaatsen op {_day(row.slot_date, _weekday_key(row))} · {MARKER} {row.slot_date.isoformat()}"
         warning = _warning(row)
         if warning:
             head += "\n" + warning

@@ -42,6 +42,13 @@ class Site:
 
 
 @dataclass(frozen=True)
+class Page:
+    name: str
+    url: str
+    topics: tuple[str, ...] = ()  # onderwerpen die de pagina altijd krijgt
+
+
+@dataclass(frozen=True)
 class AppConfig:
     root: Path
     database: Path
@@ -69,6 +76,7 @@ class AppConfig:
     sites: tuple[Site, ...] = ()
     site_max_age_days: int = 14
     site_per_feed: int = 15
+    pages: tuple[Page, ...] = ()
 
 
 def load_config(path: Path) -> AppConfig:
@@ -129,7 +137,23 @@ def load_config(path: Path) -> AppConfig:
         sites=_sites(sites_raw.get("feeds") or []),
         site_max_age_days=_int(sites_raw.get("max_age_days"), 14, "sites.max_age_days"),
         site_per_feed=_int(sites_raw.get("per_feed"), 15, "sites.per_feed"),
+        pages=_pages(sites_raw.get("pages") or []),
     )
+
+
+def _pages(raw: object) -> tuple[Page, ...]:
+    if not isinstance(raw, list):
+        raise ConfigError("sites.pages moet een lijst zijn.")
+    pages: list[Page] = []
+    for index, item in enumerate(raw, start=1):
+        if not isinstance(item, dict) or not item.get("name") or not item.get("url"):
+            raise ConfigError(f"sites.pages {index}: name en url zijn nodig.")
+        url = str(item["url"]).strip()
+        if not url.startswith(("https://", "http://")):
+            raise ConfigError(f"sites.pages {index}: url moet met https:// beginnen.")
+        topics = item.get("topics") or []
+        pages.append(Page(str(item["name"]).strip(), url, tuple(str(t) for t in topics)))
+    return tuple(pages)
 
 
 def _sites(raw: object) -> tuple[Site, ...]:

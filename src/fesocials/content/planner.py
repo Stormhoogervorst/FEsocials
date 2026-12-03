@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from fesocials.content.settings import PlanConfig, Facts, Case, Offer, Rotation, WEEKDAYS
+from fesocials.content.settings import PlanConfig, Facts, Case, Focus, Offer, Rotation, WEEKDAYS
 from fesocials.content.store import Cluster, ContentStore, DraftRow, NewsItem, Usage
 
 
@@ -37,6 +37,7 @@ class Selection:
     rubric: str = ""
     notes: list[str] = field(default_factory=list)
     problem: str = ""
+    focus: Focus | None = None  # deze post is voor een speciale doelgroep (zie content_plan.yaml, focus)
 
     def usage(self) -> list[tuple[str, str, str, int | None]]:
         rows: list[tuple[str, str, str, int | None]] = []
@@ -131,7 +132,13 @@ class Planner:
         if fallback:
             notes.append(f"Geen goedgekeurde {slot.phase}-post gelukt: uitgeweken naar {phase}.")
         phase = phase or slot.phase
-        if phase == "buy":
+        focus = self.focus_for(slot)
+        if phase == "buy" and focus and focus.offer and f"offer:{focus.offer}" not in self.exclude:
+            offer = self.facts.offer(focus.offer)
+            if offer:
+                buy = BuyItem("offer", offer.id, offer.name)
+                notes.append(f"Focus {focus.label}: aanbod {offer.name}.")
+        if phase == "buy" and buy is None:
             buy = self.pick_buy(slot.date, prior)
             if buy is None:
                 order = self.fallback_order(slot)
@@ -150,6 +157,7 @@ class Planner:
             buy=buy,
             fallback=fallback,
             notes=notes,
+            focus=focus,
         )
         if phase == "buy":
             selection.warm_cluster = self._pick_cluster("buy", slot.date, None, None, [])
@@ -170,6 +178,13 @@ class Planner:
         return selection
 
     # --- fase en bron ----------------------------------------------------------------------
+
+    def focus_for(self, slot: SlotPlan) -> Focus | None:
+        """De focus die op dit slot valt: tot de einddatum één post per week, op de dag per cyclusweek."""
+        for focus in self.plan.focus:
+            if slot.date <= focus.until and focus.weekdays[(slot.cycle_week - 1) % 4] == slot.weekday:
+                return focus
+        return None
 
     def fallback_phase(self, slot: SlotPlan) -> str:
         return self.fallback_order(slot)[0]
@@ -238,6 +253,17 @@ class Planner:
             and cluster_eligible(cluster, self.content.last_usage("cluster", cluster.id), on, self.plan.rotation)
         ]
         candidates.sort(key=lambda c: (-self._score(c, on), -c.frequency, c.id))
+        focus = selection.focus if selection else None
+        if focus and focus.topics and candidates:
+            def rank(c: Cluster) -> int:
+                found = self.content.cluster_topics(c)
+                return next((i for i, t in enumerate(focus.topics) if t in found), len(focus.topics))
+
+            matching = [c for c in candidates if rank(c) < len(focus.topics)]
+            if matching:
+                candidates = sorted(matching, key=rank)  # stabiel: binnen een onderwerp blijft de prioriteit
+                return candidates[0]
+            notes.append(f"Focus {focus.label}: geen bron over {', '.join(focus.topics)}; gewone keuze.")
         if not candidates:
             return None
         if prior is None:

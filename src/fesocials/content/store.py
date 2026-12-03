@@ -300,6 +300,15 @@ class ContentStore:
             (*cluster.item_ids[:50], limit * 4),
         ).fetchall()
 
+    def cluster_topics(self, cluster: Cluster) -> set[str]:
+        marks = ",".join("?" for _ in cluster.item_ids)
+        if not marks:
+            return set()
+        rows = self.conn.execute(
+            f"SELECT DISTINCT topic_id FROM signal_topics WHERE signal_id IN ({marks})", cluster.item_ids
+        ).fetchall()
+        return {str(row["topic_id"]) for row in rows}
+
     def cluster_texts(self, cluster: Cluster, limit: int = 8) -> list[str]:
         marks = ",".join("?" for _ in cluster.item_ids)
         rows = self.conn.execute(

@@ -41,6 +41,24 @@ utm:
   source: linkedin
   medium: organic
 
+# Focus: een doelgroep die tot een einddatum elke week één post krijgt. De dag wisselt per cyclusweek,
+# zodat de fases mengen (dinsdag Discover, donderdag Trust, vrijdag vaak Buy). De briefing is intern en
+# staat daarom niet in git maar op de server in data/.
+focus:
+  - id: logistiek_makelaars
+    label: logistiek makelaars
+    until: 2027-03-31
+    weekdays_by_cycle_week: [tue, thu, tue, fri]
+    topics: [zero_emissie, laadinfra, netcongestie]
+    offer: logistiek_makelaars
+    briefing: data/focus/logistiek_makelaars.md
+    instruction: >-
+      De lezer is een logistiek makelaar: de onafhankelijke adviseur die ondernemers helpt met de
+      overstap naar emissievrije stadslogistiek, geen vastgoedmakelaar. Friday Energy gaat alleen over
+      wat er op de aansluiting kan; over toegangsregels, ontheffingen en voertuigkeuze is de makelaar
+      de expert. Noem de makelaar nooit partner en suggereer nooit dat een gemeente, provincie of
+      makelaar Friday aanbeveelt.
+
 # De kennisbundel van Friday Energy (canon en werkwijze) gaat mee als vaste context bij schrijven en
 # controleren. Het bestand is intern en staat daarom niet in git maar op de server in data/.
 # Alleen deze secties worden gebruikt (de titels uit de inhoudsopgave van de bundel).

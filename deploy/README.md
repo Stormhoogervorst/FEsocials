@@ -71,6 +71,16 @@ Eenmalig instellen in je Slack-app (api.slack.com/apps, je app):
 3. In Slack: open het kanaal, typ `/invite @` en de naam van je app.
 4. Klik in Slack op de kanaalnaam; onderaan staat de kanaal-ID (begint met `C`). Zet die in `SLACK_CHANNEL_ID`.
 
+## Focus: logistiek makelaars
+
+Tot 31 maart 2027 is er elke week één post voor logistiek makelaars (zie `focus` in `config/content_plan.yaml`). De interne contentbriefing gaat dan mee als context. Die staat niet in git; zet hem op de server:
+
+```bash
+mkdir -p /home/fesocials/fesocials/data/focus
+```
+
+Kopieer het bestand vanaf je Mac naar `/home/fesocials/fesocials/data/focus/logistiek_makelaars.md` en geef het aan de gebruiker fesocials (`chown -R fesocials: /home/fesocials/fesocials/data/focus`).
+
 ## SocialAPI (optioneel)
 
 Zet `SOCIAL_API_KEY` in `fesocials.env`. Elke maandag gaan de 3 posts dan ook als **concept** naar SocialAPI (social-api.ai): niet gepubliceerd en niet ingepland. Plannen of publiceren doe je daar zelf. Elk concept wordt één keer doorgezet; een nieuw geschreven tekst gaat er opnieuw heen. Mislukt het, dan komt er een storingsmelding in Slack.
