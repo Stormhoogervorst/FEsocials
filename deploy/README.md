@@ -71,6 +71,10 @@ Eenmalig instellen in je Slack-app (api.slack.com/apps, je app):
 3. In Slack: open het kanaal, typ `/invite @` en de naam van je app.
 4. Klik in Slack op de kanaalnaam; onderaan staat de kanaal-ID (begint met `C`). Zet die in `SLACK_CHANNEL_ID`.
 
+## SocialAPI (optioneel)
+
+Zet `SOCIAL_API_KEY` in `fesocials.env`. Elke maandag gaan de 3 posts dan ook als **concept** naar SocialAPI (social-api.ai): niet gepubliceerd en niet ingepland. Plannen of publiceren doe je daar zelf. Elk concept wordt één keer doorgezet; een nieuw geschreven tekst gaat er opnieuw heen. Mislukt het, dan komt er een storingsmelding in Slack.
+
 ## 6. Proefrun
 
 ```bash
