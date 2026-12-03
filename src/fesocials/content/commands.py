@@ -11,7 +11,7 @@ from fesocials.content.deliver import day_messages, posts_messages, week_message
 from fesocials.content.feedback import engagement, learn, make_reader, stats_lines, sync_feedback
 from fesocials.content.generate import Generator, SlotResult, plan_week
 from fesocials.content.knowledge import load_knowledge
-from fesocials.content.socialapi import api_key, forward_drafts
+from fesocials.content.socialapi import account_id, api_key, forward_drafts, list_accounts
 from fesocials.content.llm import LLMError, make_llm
 from fesocials.content.planner import week_start
 from fesocials.content.prompts import load_prompt
@@ -80,6 +80,9 @@ def register(commands) -> None:
     learn = sub.add_parser("learn", help="Lees de feedback en maak er lessen van voor de volgende concepten")
     learn.add_argument("--no-sync", action="store_true", help="Slack niet eerst uitlezen")
     learn.set_defaults(func=cmd_learn)
+
+    accounts = sub.add_parser("socialapi-accounts", help="Toon de accounts in SocialAPI, met hun id")
+    accounts.set_defaults(func=cmd_socialapi_accounts)
 
     lessons = sub.add_parser("lessons", help="Toon de huidige lessen en de feedback per concept")
     lessons.set_defaults(func=cmd_lessons)
@@ -351,7 +354,7 @@ def cmd_deliver(args) -> int:
         _refresh(gen, 100)
         results = plan_week(gen, when, force=args.force, progress=print)
         if args.kind == "week":
-            messages = posts_messages(results)
+            messages = posts_messages(results, gen.settings.plan.publish_days)
             marked = [r.draft.slot_date for r in results if r.draft]
         else:
             row = next((r.draft for r in results if r.slot.date == when and r.draft), None)
@@ -382,7 +385,7 @@ def _forward_socialapi(config: AppConfig, content: ContentStore, rows) -> None:
     key = api_key(config.root)
     if not key or not rows:
         return
-    report = forward_drafts(content, rows, key)
+    report = forward_drafts(content, rows, key, account=account_id(config.root))
     if report.sent:
         print(f"SocialAPI: {len(report.sent)} concept(en) klaargezet (niet gepubliceerd).")
     if report.skipped:
@@ -458,3 +461,19 @@ def cmd_lessons(args) -> int:
         return 0
     finally:
         store.close()
+
+
+@_guard
+def cmd_socialapi_accounts(args) -> int:
+    config = _config(args)
+    key = api_key(config.root)
+    if not key:
+        print("Geen SOCIAL_API_KEY ingesteld.")
+        return 1
+    for account in list_accounts(key):
+        print(
+            f"{account.get('id')}  {account.get('platform')}  {account.get('connection_type') or ''}  "
+            f"{account.get('name') or account.get('username') or ''}  ({account.get('status')})"
+        )
+    print("Zet het id van de LinkedIn-bedrijfspagina (connection_type organization) in SOCIAL_API_ACCOUNT_ID.")
+    return 0

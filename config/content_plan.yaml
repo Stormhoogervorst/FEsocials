@@ -1,6 +1,7 @@
 timezone: Europe/Amsterdam
 posts_per_week: 3            # 2 of 3
 cycle_start_date: 2026-12-01 # moet een dinsdag zijn; bepaalt in welke cyclusweek we zitten
+publish_days: [mon, wed, fri]   # plaatsingsdagen van de 3 posts, in de week van de levering (maandag)
 slots:
   tue: discover
   thu: trust

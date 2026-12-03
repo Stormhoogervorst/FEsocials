@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from fesocials.content.feedback import INSTRUCTION, MARKER
+from datetime import date, timedelta
+
 from fesocials.content.generate import WEEKDAYS_NL, SlotResult
+from fesocials.content.planner import week_start
 from fesocials.content.store import DraftRow
 from fesocials.text import MONTHS
 
@@ -106,24 +109,40 @@ def _warning(row: DraftRow) -> str:
     return ""
 
 
-def posts_messages(results: list[SlotResult]) -> list[dict]:
+_DAY_INDEX = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+
+
+def publish_dates(results: list[SlotResult], publish_days: tuple[str, ...]) -> list[tuple[date, str]]:
+    """De plaatsingsdag per slot: de n-de post op de n-de dag uit publish_days, in de week van de levering
+    (de maandag vóór de dinsdag waarmee de postweek begint). Zonder publish_days: de slotdag zelf."""
+    out: list[tuple[date, str]] = []
+    for index, result in enumerate(results):
+        if publish_days and index < len(publish_days):
+            monday = week_start(result.slot.date) - timedelta(days=1)
+            key = publish_days[index]
+            out.append((monday + timedelta(days=_DAY_INDEX[key]), key))
+        else:
+            out.append((result.slot.date, result.slot.weekday))
+    return out
+
+
+def posts_messages(results: list[SlotResult], publish_days: tuple[str, ...] = ()) -> list[dict]:
     """De posts van een week: per post een korte kopregel en daaronder de tekst als eigen bericht."""
     rows = [r.draft for r in results if r.draft]
     if not rows:
         problems = "; ".join(r.selection.problem for r in results if r.selection.problem) or "geen bronnen"
         return [_plain(f"Deze week geen posts: {problems}")]
-    first = rows[0].slot_date
+    dates = publish_dates(results, publish_days)
+    first = min(day for day, _ in dates)
     intro = POSTS_INTRO.format(count=len(rows), start=f"{first.day} {MONTHS[first.month - 1]}")
-    missing = [r for r in results if not r.draft]
-    for result in missing:
-        intro += (
-            f"\nDe post voor {_day(result.slot.date, result.slot.weekday)} ontbreekt: "
-            f"{result.selection.problem or 'geen bron'}."
-        )
+    for result, (day, key) in zip(results, dates):
+        if not result.draft:
+            intro += f"\nDe post voor {_day(day, key)} ontbreekt: {result.selection.problem or 'geen bron'}."
     messages = [_plain(intro)]
-    for index, row in enumerate(rows, start=1):
+    placed = [(r.draft, dates[i]) for i, r in enumerate(results) if r.draft]
+    for index, (row, (day, key)) in enumerate(placed, start=1):
         audience = f" · voor {row.selection['focus_label']}" if row.selection.get("focus_label") else ""
-        head = f"Post {index} van {len(rows)}{audience} · plaatsen op {_day(row.slot_date, _weekday_key(row))} · {MARKER} {row.slot_date.isoformat()}"
+        head = f"Post {index} van {len(rows)}{audience} · plaatsen op {_day(day, key)} · {MARKER} {row.slot_date.isoformat()}"
         warning = _warning(row)
         if warning:
             head += "\n" + warning

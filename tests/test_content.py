@@ -1382,3 +1382,48 @@ class FocusTests(unittest.TestCase):
     def test_the_offer_never_calls_the_makelaar_a_partner(self):
         offer = FACTS.offer("logistiek_makelaars")
         self.assertNotIn("partner", f"{offer.name} {offer.description}".lower())
+
+
+class PublishDayTests(unittest.TestCase):
+    def test_slack_names_monday_wednesday_and_friday_of_the_delivery_week(self):
+        from fesocials.content.deliver import posts_messages
+
+        tmp, store, content = make_env()
+        try:
+            seed_cluster(store, content, phase="discover", theme="markt_context", label="uitleg netcongestie", n=3)
+            seed_cluster(store, content, phase="trust", theme="rendement_risico", label="prijzen vallen tegen", n=4, pain=3, evidence=True)
+            results = plan_week(Generator(ROOT, SETTINGS, content, GenerationTests.llm(self)), d("2026-12-07"))
+            self.assertEqual(PLAN.publish_days, ("mon", "wed", "fri"))
+            heads = [m["text"] for m in posts_messages(results, PLAN.publish_days)[1::2]]
+            self.assertIn("plaatsen op maandag 7 dec", heads[0])
+            self.assertIn("plaatsen op woensdag 9 dec", heads[1])
+            self.assertIn("plaatsen op vrijdag 11 dec", heads[2])
+            self.assertIn("Concept-ID: 2026-12-08", heads[0])  # de koppeling voor feedback blijft gelijk
+        finally:
+            store.close()
+            tmp.cleanup()
+
+    def test_a_draft_for_the_linkedin_page_has_a_target_but_never_a_date_or_publish(self):
+        from fesocials.content import socialapi
+
+        captured = {}
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return b'{"id": "post_9", "status": "draft"}'
+
+        def fake_urlopen(request, timeout=None):
+            captured["body"] = json.loads(request.data.decode())
+            return Response()
+
+        with mock.patch.object(socialapi.urllib.request, "urlopen", fake_urlopen):
+            socialapi.create_draft("sapi_key_test", "Tekst.", account="acc_linkedin")
+        self.assertEqual(captured["body"]["targets"], [{"account_id": "acc_linkedin"}])
+        self.assertNotIn("scheduled_at", captured["body"])
+        self.assertNotIn("publish_now", captured["body"])

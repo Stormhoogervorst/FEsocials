@@ -83,7 +83,7 @@ Kopieer het bestand vanaf je Mac naar `/home/fesocials/fesocials/data/focus/logi
 
 ## SocialAPI (optioneel)
 
-Zet `SOCIAL_API_KEY` in `fesocials.env`. Elke maandag gaan de 3 posts dan ook als **concept** naar SocialAPI (social-api.ai): niet gepubliceerd en niet ingepland. Plannen of publiceren doe je daar zelf. Elk concept wordt één keer doorgezet; een nieuw geschreven tekst gaat er opnieuw heen. Mislukt het, dan komt er een storingsmelding in Slack.
+Zet `SOCIAL_API_KEY` in `fesocials.env`. Elke maandag gaan de 3 posts dan ook als **concept** naar SocialAPI (social-api.ai): niet gepubliceerd en niet ingepland. Plannen of publiceren doe je daar zelf, op de dag die in Slack staat (maandag, woensdag, vrijdag; `publish_days` in `config/content_plan.yaml`). Zet ook `SOCIAL_API_ACCOUNT_ID` (opzoeken met `fesocials content socialapi-accounts`), dan staat elk concept al klaar voor de LinkedIn-bedrijfspagina. Elk concept wordt één keer doorgezet; een nieuw geschreven tekst gaat er opnieuw heen. Mislukt het, dan komt er een storingsmelding in Slack.
 
 ## 6. Proefrun
 

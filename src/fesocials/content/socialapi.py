@@ -33,11 +33,31 @@ def _fingerprint(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
-def create_draft(key: str, text: str, base_url: str = BASE_URL) -> str:
-    """Maakt één concept aan en geeft het id terug. Zonder targets, publish_now of scheduled_at."""
+def account_id(root: Path) -> str:
+    """Het SocialAPI-account (de LinkedIn-bedrijfspagina) waarvoor de concepten klaarstaan."""
+    value = os.environ.get("SOCIAL_API_ACCOUNT_ID", "").strip()
+    if not value:
+        path = root / "data" / "social_api_account_id.txt"
+        value = path.read_text(encoding="utf-8").strip() if path.exists() else ""
+    return value
+
+
+def list_accounts(key: str, base_url: str = BASE_URL) -> list[dict]:
+    request = urllib.request.Request(f"{base_url}/accounts", headers={"Authorization": f"Bearer {key}"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        body = json.loads(response.read().decode("utf-8") or "{}")
+    return list(body.get("data") or [])
+
+
+def create_draft(key: str, text: str, base_url: str = BASE_URL, account: str = "") -> str:
+    """Maakt één concept aan en geeft het id terug. Nooit publish_now of scheduled_at: een concept gaat
+    niet live. Met een account staat het concept al klaar voor die pagina."""
+    body = {"text": text}
+    if account:
+        body["targets"] = [{"account_id": account}]
     request = urllib.request.Request(
         f"{base_url}/posts",
-        data=json.dumps({"text": text}).encode("utf-8"),
+        data=json.dumps(body).encode("utf-8"),
         headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         method="POST",
     )
@@ -58,7 +78,9 @@ class ForwardReport:
     errors: list[str] = field(default_factory=list)
 
 
-def forward_drafts(content: ContentStore, rows: list[DraftRow], key: str, send=create_draft) -> ForwardReport:
+def forward_drafts(
+    content: ContentStore, rows: list[DraftRow], key: str, send=create_draft, account: str = ""
+) -> ForwardReport:
     report = ForwardReport()
     for row in rows:
         text = str(row.payload.get("post_text") or "").strip()
@@ -69,7 +91,7 @@ def forward_drafts(content: ContentStore, rows: list[DraftRow], key: str, send=c
             report.skipped += 1
             continue
         try:
-            post_id = send(key, text)
+            post_id = send(key, text, account=account) if account else send(key, text)
         except Exception as exc:  # één mislukt concept stopt de rest niet
             report.errors.append(f"{row.slot_date}: {str(exc)[:200]}")
             continue
