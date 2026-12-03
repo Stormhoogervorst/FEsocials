@@ -156,6 +156,7 @@ class PlanConfig:
     llm: dict = field(default_factory=dict)
     knowledge: dict = field(default_factory=dict)
     focus: tuple[Focus, ...] = ()
+    publish_days: tuple[str, ...] = ()  # op welke dagen de posts van een week geplaatst worden (in volgorde)
 
 
 @dataclass(frozen=True)
@@ -322,6 +323,7 @@ def load_plan(path: Path) -> PlanConfig:
         llm=raw.get("llm") or {},
         knowledge=raw.get("knowledge") or {},
         focus=_focus(raw.get("focus") or []),
+        publish_days=_publish_days(raw.get("publish_days") or []),
     )
 
 
@@ -349,3 +351,10 @@ def _focus(raw: object) -> tuple[Focus, ...]:
             )
         )
     return tuple(out)
+
+
+def _publish_days(raw: object) -> tuple[str, ...]:
+    days = tuple(str(d) for d in raw) if isinstance(raw, list) else ()
+    if any(d not in WEEKDAYS for d in days):
+        raise ConfigError("publish_days: gebruik mon, tue, wed, thu, fri, sat of sun.")
+    return days
