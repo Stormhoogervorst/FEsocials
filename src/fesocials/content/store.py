@@ -501,6 +501,19 @@ class ContentStore:
             for r in rows
         ]
 
+    def socialapi_sent(self, slot_date: date, fingerprint: str) -> bool:
+        row = self.conn.execute(
+            "SELECT 1 FROM socialapi WHERE slot_date = ? AND fingerprint = ?", (slot_date.isoformat(), fingerprint)
+        ).fetchone()
+        return row is not None
+
+    def save_socialapi(self, slot_date: date, fingerprint: str, post_id: str) -> None:
+        self.conn.execute(
+            "INSERT OR REPLACE INTO socialapi (slot_date, fingerprint, post_id, sent_at) VALUES (?, ?, ?, ?)",
+            (slot_date.isoformat(), fingerprint, post_id, _now()),
+        )
+        self.conn.commit()
+
     def save_lessons(self, lessons: list[str], based_on: int) -> None:
         self.conn.execute(
             "INSERT INTO lessons (lessons, based_on, created_at) VALUES (?, ?, ?)",
@@ -618,6 +631,13 @@ class ContentStore:
                 clicks INTEGER,
                 slack_ts TEXT NOT NULL DEFAULT '',
                 updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS socialapi (
+                slot_date TEXT NOT NULL,
+                fingerprint TEXT NOT NULL,
+                post_id TEXT NOT NULL DEFAULT '',
+                sent_at TEXT NOT NULL,
+                PRIMARY KEY (slot_date, fingerprint)
             );
             CREATE TABLE IF NOT EXISTS lessons (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -1263,3 +1263,57 @@ class BotDeliveryTests(unittest.TestCase):
             with mock.patch.object(commands, "webhook_url", side_effect=AssertionError("webhook mag niet gebruikt worden")):
                 self.assertTrue(commands._send(config, "test", [{"text": "a"}, {"text": "b"}]))
         self.assertEqual([c for c, _ in posted], ["C0CMX5LCHNZ", "C0CMX5LCHNZ"])
+
+
+class SocialApiTests(unittest.TestCase):
+    def test_posts_are_forwarded_once_as_drafts_and_never_published(self):
+        from fesocials.content import socialapi
+
+        tmp, store, content = make_env()
+        try:
+            seed_cluster(store, content, phase="discover", theme="markt_context", label="uitleg netcongestie", n=3)
+            seed_cluster(store, content, phase="trust", theme="rendement_risico", label="prijzen vallen tegen", n=4, pain=3, evidence=True)
+            rows = [r.draft for r in plan_week(Generator(ROOT, SETTINGS, content, GenerationTests.llm(self)), d("2026-12-01")) if r.draft]
+            sent: list[str] = []
+
+            def fake_send(key, text):
+                sent.append(text)
+                return f"post_{len(sent)}"
+
+            first = socialapi.forward_drafts(content, rows, "sapi_key_test", send=fake_send)
+            self.assertEqual(len(first.sent), 3)
+            again = socialapi.forward_drafts(content, rows, "sapi_key_test", send=fake_send)
+            self.assertEqual((len(again.sent), again.skipped), (0, 3))  # opnieuw leveren stuurt niets dubbel
+            self.assertEqual(sent, [r.payload["post_text"] for r in rows])
+        finally:
+            store.close()
+            tmp.cleanup()
+
+    def test_the_request_is_a_draft_without_targets_schedule_or_publish(self):
+        from fesocials.content import socialapi
+
+        captured = {}
+
+        class Response:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def read(self):
+                return b'{"id": "post_123", "status": "draft"}'
+
+        def fake_urlopen(request, timeout=None):
+            captured["url"] = request.full_url
+            captured["auth"] = request.get_header("Authorization")
+            captured["body"] = json.loads(request.data.decode())
+            return Response()
+
+        with mock.patch.object(socialapi.urllib.request, "urlopen", fake_urlopen):
+            self.assertEqual(socialapi.create_draft("sapi_key_test", "Tekst."), "post_123")
+        self.assertEqual(captured["url"], "https://api.social-api.ai/v1/posts")
+        self.assertEqual(captured["auth"], "Bearer sapi_key_test")
+        self.assertEqual(captured["body"], {"text": "Tekst."})
+        for forbidden in ("publish_now", "scheduled_at", "targets"):
+            self.assertNotIn(forbidden, captured["body"])

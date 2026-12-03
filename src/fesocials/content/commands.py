@@ -11,6 +11,7 @@ from fesocials.content.deliver import day_messages, posts_messages, week_message
 from fesocials.content.feedback import engagement, learn, make_reader, stats_lines, sync_feedback
 from fesocials.content.generate import Generator, SlotResult, plan_week
 from fesocials.content.knowledge import load_knowledge
+from fesocials.content.socialapi import api_key, forward_drafts
 from fesocials.content.llm import LLMError, make_llm
 from fesocials.content.planner import week_start
 from fesocials.content.prompts import load_prompt
@@ -360,9 +361,25 @@ def cmd_deliver(args) -> int:
             return 1
         for day in marked:
             content.mark_delivered(day, args.kind)
+        if args.kind == "week":
+            _forward_socialapi(config, content, [r.draft for r in results if r.draft])
         return 0
     finally:
         store.close()
+
+
+def _forward_socialapi(config: AppConfig, content: ContentStore, rows) -> None:
+    """Zet de posts als concept door naar SocialAPI, als daar een sleutel voor is. Nooit publiceren."""
+    key = api_key(config.root)
+    if not key or not rows:
+        return
+    report = forward_drafts(content, rows, key)
+    if report.sent:
+        print(f"SocialAPI: {len(report.sent)} concept(en) klaargezet (niet gepubliceerd).")
+    if report.skipped:
+        print(f"SocialAPI: {report.skipped} concept(en) stonden er al.")
+    for error in report.errors:
+        print(f"socialapi mislukt: {error}")  # "mislukt:" geeft een storingsmelding in Slack
 
 
 def _sync(config: AppConfig, content: ContentStore, days: int = 60, verbose: bool = False) -> bool:
