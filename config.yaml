@@ -34,7 +34,6 @@ sites:
     - {name: Duurzaam Ondernemen, url: "https://www.duurzaam-ondernemen.nl/feed/"}
     - {name: Installatie.nl, url: "https://www.installatie.nl/feed/"}
     - {name: Transport Media, url: "https://www.transportmedia.nl/feed/"}
-    - {name: Nederlands Transport, url: "https://www.nt.nl/rss"}
     - {name: NOS Economie, url: "https://feeds.nos.nl/nosnieuwseconomie"}
     # Zero-emissie stadslogistiek en de logistiek makelaars
     - {name: NKL Nederland, url: "https://nklnederland.nl/feed/"}
@@ -62,7 +61,8 @@ sites:
     - {name: "Logistiek010", url: "https://logistiek010.nl", topics: [zero_emissie]}
     - {name: "Gemeente Utrecht · zero-emissiezone", url: "https://www.utrecht.nl/zezone", topics: [zero_emissie]}
     - {name: "Gemeente Utrecht · slim en schoon goederenvervoer", url: "https://www.utrecht.nl/ondernemen/vergunningen-en-regels/goederenvervoer/slim-en-schoon-goederenvervoer", topics: [zero_emissie]}
-    # Niet opgenomen: lastmileexpert.nl (adres bestaat niet) en de Amersfoort-pagina over ZES (geeft 404).
+    # Niet opgenomen: lastmileexpert.nl (adres bestaat niet), de Amersfoort-pagina over ZES (geeft 404)
+    # en de feed van Nederlands Transport (nt.nl blokkeert de server met HTTP 403).
 
 # Je feed, bedrijfspagina's en trefwoordzoeken. Alleen met een eigen sessie.
 # Nieuws, Reddit en de openbare index werken zonder login.
