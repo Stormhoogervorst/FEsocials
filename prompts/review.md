@@ -15,6 +15,7 @@ Je krijgt het concept (JSON), de fase, het feitenblad, de gebruikte bron en even
 10. Praat de post over zijn eigen bron ("ik las", "het artikel", "afgekapt", "volgens een brancheorganisatie")? Dan faalt hij.
 11. Staan er labels of tussenkopjes in ("Mijn standpunt:", "Wat ik lees:", "Kortom:")? Dan faalt hij.
 12. Verwijst de post naar iets dat niet in het feitenblad staat, zoals een scan, tool, webinar of download? Dan faalt hij: Friday heeft geen scan.
+13. Zegt het concept inhoudelijk hetzelfde als een van de eerdere posts die je krijgt: hetzelfde kernpunt, dezelfde uitleg of hetzelfde voorbeeld, ook als het anders verwoord is? Dan faalt het. Noem de datum van die eerdere post. Een ander punt over hetzelfde onderwerp mag wel.
 
 Daarnaast: een Trust-post over een bezwaar zegt eerlijk wanneer Friday niet past. Een post met uitspraken over rendement, terugverdientijd, levertijd, capaciteit of algoritmes die niet in het feitenblad of het nieuwsitem staan, faalt.
 

@@ -455,8 +455,9 @@ HARD_CODES = {
     "repeat",
     "dash",
 }
-# Punten uit prompts/review.md die hard zijn: 5 feiten, 7 privacy, 9 zakelijk, 10 bron, 12 bestaand aanbod.
-HARD_REVIEW_POINTS = {5, 7, 9, 10, 12}
+# Punten uit prompts/review.md die hard zijn: 5 feiten, 7 privacy, 9 zakelijk, 10 bron, 12 bestaand aanbod,
+# 13 inhoudelijke herhaling van een eerdere post.
+HARD_REVIEW_POINTS = {5, 7, 9, 10, 12, 13}
 
 
 def hard(issues: list[Issue]) -> list[Issue]:

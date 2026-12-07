@@ -211,7 +211,10 @@ class PlannerTests(unittest.TestCase):
         self.assertFalse(cluster_eligible(cluster, usage, d("2026-12-15"), rotation))
         self.assertTrue(cluster_eligible(cluster, usage, d("2027-01-12"), rotation))  # zes weken later
         bigger = replace(cluster, frequency=6)
-        self.assertTrue(cluster_eligible(bigger, usage, d("2026-12-15"), rotation))
+        self.assertFalse(cluster_eligible(bigger, usage, d("2026-12-08"), rotation))  # een week later: nooit
+        self.assertFalse(cluster_eligible(bigger, usage, d("2026-12-15"), rotation))  # twee weken: ook niet
+        self.assertTrue(cluster_eligible(bigger, usage, d("2026-12-29"), rotation))  # na drie weken wel, als hij sterk groeide
+        self.assertFalse(cluster_eligible(cluster, usage, d("2026-12-29"), rotation))  # zonder groei pas na zes weken
         self.assertTrue(cluster_eligible(cluster, None, d("2026-12-15"), rotation))
 
     def test_themes_are_spread_over_consecutive_posts(self):
@@ -1462,6 +1465,34 @@ class SlackInputTests(unittest.TestCase):
 
             again = sync_inputs(store, content, Bot(), messages, "C1")
             self.assertEqual((again.inputs, again.news), (0, 0))  # elk bericht één keer
+        finally:
+            store.close()
+            tmp.cleanup()
+
+
+class ContentRepeatTests(unittest.TestCase):
+    def test_the_review_sees_earlier_posts_and_a_same_content_remark_rejects_the_draft(self):
+        from fesocials.content.validators import hard_review
+
+        tmp, store, content = make_env()
+        try:
+            seed_cluster(store, content, phase="discover", theme="markt_context", label="uitleg netcongestie", n=3)
+            seed_cluster(store, content, phase="trust", theme="rendement_risico", label="prijzen vallen tegen", n=4, pain=3, evidence=True)
+            plan_week(Generator(ROOT, SETTINGS, content, GenerationTests.llm(self)), d("2026-12-01"))
+            reviews: list[str] = []
+
+            class Reviewer(FakeLLM):
+                def complete(inner, system, user, *, max_tokens=None, context=""):
+                    if "Je bent de eindredacteur" in system:
+                        reviews.append(user)
+                        return json.dumps({"passed": True, "issues": []})
+                    return json.dumps(raw_for(phase_of(system)))
+
+            plan_week(Generator(ROOT, SETTINGS, content, Reviewer([])), d("2026-12-08"))
+            self.assertTrue(reviews)
+            self.assertIn("Eerdere posts", reviews[0])
+            self.assertIn("2026-12-01 discover", reviews[0])
+            self.assertTrue(hard_review(["13. Dit zegt hetzelfde als de post van 2026-12-01."]))
         finally:
             store.close()
             tmp.cleanup()
