@@ -69,6 +69,7 @@ def register(commands) -> None:
     send.add_argument("--date", help="Datum (JJJJ-MM-DD); standaard vandaag")
     send.add_argument("--channel", choices=("test", "live"), default="test")
     send.add_argument("--force", action="store_true", help="Concepten opnieuw maken")
+    send.add_argument("--resend", action="store_true", help="Een week die al geleverd is, toch opnieuw naar Slack sturen")
     send.add_argument("--print", dest="print_only", action="store_true", help="Alleen tonen, niet versturen")
     send.set_defaults(func=cmd_deliver)
 
@@ -354,6 +355,13 @@ def cmd_deliver(args) -> int:
         _refresh(gen, 100)
         results = plan_week(gen, when, force=args.force, progress=print)
         if args.kind == "week":
+            drafts = [r.draft for r in results if r.draft]
+            if drafts and all(d.delivered_week_at for d in drafts) and not (args.force or args.resend or args.print_only):
+                print(
+                    "Deze week is al geleverd (de posts staan al in Slack). Niets opnieuw verstuurd. "
+                    "Gebruik --resend om ze toch opnieuw te sturen, of --force om nieuwe posts te laten schrijven."
+                )
+                return 0
             messages = posts_messages(results, gen.settings.plan.publish_days)
             marked = [r.draft.slot_date for r in results if r.draft]
         else:

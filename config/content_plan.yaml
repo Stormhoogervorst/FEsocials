@@ -18,6 +18,7 @@ rotation:
   cluster_weeks: 6           # een cluster niet opnieuw binnen zoveel weken ...
   growth_factor: 1.5         # ... tenzij de frequentie minstens zoveel keer zo hoog is
   growth_min_extra: 3        # ... en er minstens zoveel items bij zijn gekomen
+  min_return_weeks: 3        # maar nooit binnen zoveel weken, hoe hard het cluster ook groeit
   buy_weeks: 8               # dezelfde case of hetzelfde aanbod niet binnen zoveel weken opnieuw in Buy
   fresh_days: 10             # een cluster met een item van hooguit zoveel dagen oud is actueel ...
   fresh_factor: 1.5          # ... en krijgt zoveel keer voorrang bij het kiezen

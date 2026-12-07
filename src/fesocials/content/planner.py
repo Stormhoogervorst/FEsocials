@@ -97,8 +97,11 @@ def cluster_eligible(cluster: Cluster, usage: Usage | None, on: date, rotation: 
     of als de frequentie sinds het gebruik sterk is gestegen."""
     if usage is None:
         return True
-    if abs((on - usage.used_on).days) >= rotation.cluster_weeks * 7:
+    days = abs((on - usage.used_on).days)
+    if days >= rotation.cluster_weeks * 7:
         return True
+    if days < rotation.min_return_weeks * 7:
+        return False  # te kort geleden, hoe hard het cluster ook groeit
     base = usage.frequency or 0
     return cluster.frequency >= max(base * rotation.growth_factor, base + rotation.growth_min_extra)
 

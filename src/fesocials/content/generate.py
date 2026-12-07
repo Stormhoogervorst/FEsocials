@@ -39,6 +39,8 @@ PERSONA_TEXT = {
     "bedrijfspagina": "de bedrijfspagina van Friday Energy: wij-vorm",
 }
 RECENT_POSTS = 30  # zoveel eerdere posts gaan mee als geheugen tegen herhaling
+REVIEW_POSTS = 15  # zoveel eerdere posts krijgt de eindcontrole volledig te zien
+DETAIL_POSTS = 12  # van zoveel recente posts ziet de schrijver ook de kern, niet alleen de opening
 THEME_NL = {
     "markt_context": "marktcontext",
     "rendement_risico": "rendement en risico",
@@ -435,12 +437,17 @@ def _history_block(gen: Generator, selection: Selection) -> list[str]:
     if previous:
         lines.append("")
         lines.append(
-            "Eerdere posts. Herhaal geen hook, opening, voorbeeld of kernzin hieruit, en kies een andere "
-            "invalshoek dan de posts over hetzelfde onderwerp:"
+            "Eerdere posts. Zeg niet opnieuw hetzelfde, ook niet in andere woorden: geen zelfde kernpunt, "
+            "mechanisme-uitleg, voorbeeld of opening. Gaat je bron over hetzelfde als een eerdere post, kies dan "
+            "een duidelijk ander punt uit die bron:"
         )
-        for day, phase, hook, text in previous:
+        for index, (day, phase, hook, text) in enumerate(previous):
             first = next((line for line in text.splitlines() if line.strip()), "")
-            lines.append(f"- {day.isoformat()} {phase}: {clip(hook or first, 160)}")
+            if index < DETAIL_POSTS:
+                core = " ".join(line.strip() for line in text.splitlines() if line.strip())
+                lines.append(f"- {day.isoformat()} {phase}: {clip(core, 350)}")
+            else:
+                lines.append(f"- {day.isoformat()} {phase}: {clip(hook or first, 160)}")
     return lines
 
 
@@ -521,6 +528,12 @@ def llm_review(gen: Generator, selection: Selection, draft: dict, ctx: Validatio
         parts.append("")
     if ctx.news:
         parts.append(f"Nieuwsitem: {ctx.news.text()}")
+        parts.append("")
+    previous = gen.content.recent_posts(selection.slot.date, REVIEW_POSTS)
+    if previous:
+        parts.append("Eerdere posts (voor punt 13: zegt het concept inhoudelijk hetzelfde als een van deze?):")
+        for day, phase, hook, text in previous:
+            parts.append(f"- {day.isoformat()} {phase}: {clip(text or hook, 700)}")
         parts.append("")
     parts.append("Concept:")
     parts.append(json.dumps(body, ensure_ascii=False, indent=1))
