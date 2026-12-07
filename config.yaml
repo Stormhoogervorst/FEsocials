@@ -40,6 +40,12 @@ sites:
     - {name: Logistiek020, url: "https://logistiek020.nl/feed/"}
     - {name: MKB Stadslogistiek, url: "https://mkbstadslogistiek.nl/feed/"}
     - {name: En Morgen, url: "https://www.enmorgen.nl/feed/"}
+  # Nieuwsoverzichten waarvan ELK artikel van de laatste max_age_days meegaat, zonder zoekwoordfilter.
+  # Het overzicht wordt pagina voor pagina gelezen (page_param, standaard ?page=2, ?page=3, ...) tot een
+  # pagina alleen oudere artikelen heeft of tot max_pages. article_pattern: regex voor de artikellinks.
+  # topics: onderwerpen die elk artikel altijd krijgt.
+  listings:
+    - {name: "Solar Magazine · opslag", url: "https://solarmagazine.nl/laatste-nieuws?source=storage", article_pattern: "solarmagazine\\.nl/nieuws-zonne-energie/i\\d+/", topics: [batterijopslag], max_pages: 10}
   # Vaste pagina's zonder feed: regels, ontheffingen en de adviseurs. Elke run opgehaald; verandert de
   # tekst, dan wordt hij bijgewerkt. topics: onderwerpen die de pagina altijd krijgt.
   pages:

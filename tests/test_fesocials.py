@@ -629,3 +629,108 @@ class PageTests(unittest.TestCase):
         config = load_config(Path(__file__).resolve().parents[1] / "config.yaml")
         self.assertGreaterEqual(len(config.pages), 15)
         self.assertTrue(any("rdw.nl" in p.url for p in config.pages))
+
+
+class ListingTests(unittest.TestCase):
+    BASE = "https://nieuws.test/laatste-nieuws?source=storage"
+
+    @staticmethod
+    def overview(*ids):
+        links = "".join(f'<a href="/nieuws/i{i}/kop-{i}">Kop {i}</a><a href="/nieuws/i{i}/kop-{i}">dubbel</a>' for i in ids)
+        return f'<html><body><a href="/over-ons">Over</a>{links}<a href="?source=storage&amp;page=2">2</a></body></html>'
+
+    @staticmethod
+    def article(number, days_old):
+        from datetime import timedelta
+
+        stamp = (datetime.now(timezone.utc) - timedelta(days=days_old)).isoformat()
+        return (
+            '<html><head><title>Site</title><script type="application/ld+json">'
+            f'{{"@type":"NewsArticle","headline":"Artikel {number}","datePublished":"{stamp}"}}</script></head>'
+            f"<body><nav>Menu</nav><main><p>{'Een grote batterij naast het bedrijf. ' * 10}</p></main></body></html>"
+        )
+
+    def client(self, responses):
+        class Response:
+            def __init__(self, body):
+                self.body = body
+
+        class Client:
+            def __init__(self):
+                self.calls = []
+
+            def get(self, url, headers=None):
+                self.calls.append(url)
+                if url not in responses:
+                    raise SourceFailure(f"HTTP 404 voor {url}")
+                return Response(responses[url])
+
+        return Client()
+
+    def config(self, **kwargs):
+        from dataclasses import replace
+
+        from fesocials.config import Listing
+
+        listing = Listing("Test", self.BASE, r"/nieuws/i\d+/", ("batterijopslag",), max_pages=kwargs.pop("max_pages", 10))
+        return replace(load_config(ROOT / "config.yaml"), request_delay=0, site_max_age_days=14, listings=(listing,), **kwargs)
+
+    def test_every_recent_article_is_kept_and_paging_stops_at_older_articles(self):
+        from fesocials.sources.listings import ListingSource
+
+        page2 = self.BASE + "&page=2"
+        page3 = self.BASE + "&page=3"
+        client = self.client(
+            {
+                self.BASE: self.overview(1, 2),
+                page2: self.overview(3, 4),
+                page3: self.overview(5),
+                "https://nieuws.test/nieuws/i1/kop-1": self.article(1, 0),
+                "https://nieuws.test/nieuws/i2/kop-2": self.article(2, 3),
+                "https://nieuws.test/nieuws/i3/kop-3": self.article(3, 13),
+                "https://nieuws.test/nieuws/i4/kop-4": self.article(4, 20),
+                "https://nieuws.test/nieuws/i5/kop-5": self.article(5, 30),
+            }
+        )
+        outcome = ListingSource().collect(self.config(), client)
+        self.assertEqual([s.title for s in outcome.signals], ["Artikel 1", "Artikel 2", "Artikel 3"])
+        # pagina 2 had nog een recent artikel, dus pagina 3 wordt gelezen; die heeft alleen oudere: stop
+        self.assertIn(page3, client.calls)
+        self.assertNotIn(self.BASE + "&page=4", client.calls)
+        signal = outcome.signals[0]
+        self.assertEqual(signal.url, "https://nieuws.test/nieuws/i1/kop-1")
+        self.assertIn("batterijopslag", signal.topic_ids)
+        self.assertNotIn("Menu", signal.body)
+        self.assertEqual(signal.channel, "listing:Test")
+        self.assertIsNotNone(signal.published_at)
+        self.assertEqual(outcome.warnings, [])
+
+    def test_a_missing_article_warns_and_the_rest_continues(self):
+        from fesocials.sources.listings import ListingSource
+
+        client = self.client({self.BASE: self.overview(1, 2), "https://nieuws.test/nieuws/i2/kop-2": self.article(2, 1)})
+        outcome = ListingSource().collect(self.config(max_pages=1), client)
+        self.assertEqual([s.title for s in outcome.signals], ["Artikel 2"])
+        self.assertTrue(any("i1" in w for w in outcome.warnings))
+
+    def test_an_unreachable_overview_fails_the_source(self):
+        from fesocials.sources.listings import ListingSource
+
+        with self.assertRaises(SourceFailure):
+            ListingSource().collect(self.config(), self.client({}))
+
+    def test_page_urls(self):
+        from fesocials.config import Listing
+        from fesocials.sources.listings import page_url
+
+        listing = Listing("Test", self.BASE, "x")
+        self.assertEqual(page_url(listing, 1), self.BASE)
+        self.assertEqual(page_url(listing, 3), self.BASE + "&page=3")
+
+    def test_the_config_has_the_solar_magazine_storage_listing(self):
+        config = load_config(ROOT / "config.yaml")
+        listing = next(l for l in config.listings if "source=storage" in l.url)
+        self.assertIn("batterijopslag", listing.topics)
+        import re
+
+        self.assertTrue(re.search(listing.article_pattern, "https://solarmagazine.nl/nieuws-zonne-energie/i45528/dubbele"))

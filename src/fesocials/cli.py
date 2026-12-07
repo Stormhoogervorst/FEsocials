@@ -12,6 +12,7 @@ from fesocials.errors import ConfigError, SourceFailure
 from fesocials.models import RunReport
 from fesocials.pipeline import execute
 from fesocials.slack import deliver, slack_messages, webhook_url
+from fesocials.sources.listings import ListingSource
 from fesocials.sources.pages import PageSource
 from fesocials.sources.sites import SiteSource
 from fesocials.sources import (
@@ -168,6 +169,7 @@ def _sources(only: str | None):
         "news": NewsSource(),
         "sites": SiteSource(),
         "pages": PageSource(),
+        "listings": ListingSource(),
         "reddit": RedditSource(),
         "linkedin-open": LinkedInPublicSource(),
         "linkedin-session": LinkedInSessionSource(),
@@ -184,7 +186,7 @@ def _sources(only: str | None):
         elif name in catalog:
             names.append(name)
         else:
-            known = "news, sites, pages, reddit, linkedin, linkedin-open, linkedin-session"
+            known = "news, sites, pages, listings, reddit, linkedin, linkedin-open, linkedin-session"
             raise SystemExit(f"onbekende bron '{name}'. Kies uit: {known}")
     return [catalog[name] for name in dict.fromkeys(names)]
 
