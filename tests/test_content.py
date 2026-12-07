@@ -1496,3 +1496,33 @@ class ContentRepeatTests(unittest.TestCase):
         finally:
             store.close()
             tmp.cleanup()
+
+
+class AlreadyDeliveredTests(unittest.TestCase):
+    def test_a_week_that_was_already_delivered_is_not_sent_again(self):
+        from types import SimpleNamespace
+
+        from fesocials.content import commands
+
+        tmp, store, content = make_env()
+        try:
+            seed_cluster(store, content, phase="discover", theme="markt_context", label="uitleg netcongestie", n=3)
+            seed_cluster(store, content, phase="trust", theme="rendement_risico", label="prijzen vallen tegen", n=4, pain=3, evidence=True)
+            gen = Generator(ROOT, SETTINGS, content, GenerationTests.llm(self))
+            for row in [r.draft for r in plan_week(gen, d("2026-12-08"))]:
+                content.mark_delivered(row.slot_date, "week")
+            sent: list = []
+            config = SimpleNamespace(root=ROOT, database=Path(tmp.name) / "signals.db")
+            args = SimpleNamespace(kind="week", date="2026-12-07", force=False, resend=False, print_only=False, channel="test", config=None)
+            with mock.patch.object(commands, "_config", return_value=config), \
+                 mock.patch.object(commands, "_open", return_value=(SimpleNamespace(close=lambda: None), content)), \
+                 mock.patch.object(commands, "_generator", return_value=gen), \
+                 mock.patch.object(commands, "_refresh"), \
+                 mock.patch.object(commands, "_send", side_effect=lambda *a: sent.append(a) or True):
+                self.assertEqual(commands.cmd_deliver(args), 0)
+                self.assertEqual(sent, [])  # al geleverd: niets opnieuw
+                commands.cmd_deliver(SimpleNamespace(**{**vars(args), "resend": True}))
+                self.assertEqual(len(sent), 1)  # met --resend wel
+        finally:
+            store.close()
+            tmp.cleanup()
