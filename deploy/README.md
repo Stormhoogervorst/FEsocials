@@ -71,6 +71,10 @@ Eenmalig instellen in je Slack-app (api.slack.com/apps, je app):
 3. In Slack: open het kanaal, typ `/invite @` en de naam van je app.
 4. Klik in Slack op de kanaalnaam; onderaan staat de kanaal-ID (begint met `C`). Zet die in `SLACK_CHANNEL_ID`.
 
+## Input via Slack
+
+Zet een los bericht in het kanaal (geen antwoord in een thread) en het wordt input voor de posts: een uitspraak uit een salesgesprek, een vraag van een klant, een observatie. Begint het bericht met `Nieuws:`, dan wordt het productnieuws voor de Buy-posts. Elke ochtend om 07:45 leest de server het kanaal; de bot bevestigt in de thread. Namen van afzenders worden niet opgeslagen. Antwoorden in een thread onder een post blijven feedback.
+
 ## Focus: logistiek makelaars
 
 Tot 31 maart 2027 is er elke week één post voor logistiek makelaars (zie `focus` in `config/content_plan.yaml`). De interne contentbriefing gaat dan mee als context. Die staat niet in git; zet hem op de server:

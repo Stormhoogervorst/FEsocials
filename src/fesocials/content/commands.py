@@ -8,7 +8,7 @@ from pathlib import Path
 from fesocials.config import AppConfig
 from fesocials.content.classify import classify_pending, cluster_pending
 from fesocials.content.deliver import day_messages, posts_messages, week_messages
-from fesocials.content.feedback import engagement, learn, make_reader, stats_lines, sync_feedback
+from fesocials.content.feedback import engagement, learn, make_reader, stats_lines, sync_feedback, sync_inputs
 from fesocials.content.generate import Generator, SlotResult, plan_week
 from fesocials.content.knowledge import load_knowledge
 from fesocials.content.socialapi import account_id, api_key, forward_drafts, list_accounts
@@ -394,7 +394,7 @@ def _forward_socialapi(config: AppConfig, content: ContentStore, rows) -> None:
         print(f"socialapi mislukt: {error}")  # "mislukt:" geeft een storingsmelding in Slack
 
 
-def _sync(config: AppConfig, content: ContentStore, days: int = 60, verbose: bool = False) -> bool:
+def _sync(config: AppConfig, content: ContentStore, days: int = 60, verbose: bool = False, store: Store | None = None) -> bool:
     reader = make_reader(config.root)
     if reader is None:
         print(
@@ -403,6 +403,13 @@ def _sync(config: AppConfig, content: ContentStore, days: int = 60, verbose: boo
         )
         return False
     report = sync_feedback(content, reader, days=days, log=print if verbose else None)
+    if store is not None:
+        from datetime import timedelta, timezone
+
+        oldest = (datetime.now(timezone.utc) - timedelta(days=days)).timestamp()
+        added = sync_inputs(store, content, reader, reader.history(oldest), reader.channel)
+        if added.inputs or added.news:
+            print(f"Slack: {added.inputs} input, {added.news} productnieuws toegevoegd.")
     statuses = ", ".join(f"{n} {status}" for status, n in sorted(report.statuses.items())) or "nog geen"
     print(f"Slack: {report.concepts} concepten gevonden, {report.with_feedback} met feedback ({statuses}).")
     return True
@@ -413,7 +420,7 @@ def cmd_feedback(args) -> int:
     config = _config(args)
     store, content = _open(config)
     try:
-        _sync(config, content, args.days, args.verbose)
+        _sync(config, content, args.days, args.verbose, store)
         return 0
     finally:
         store.close()
@@ -425,7 +432,7 @@ def cmd_learn(args) -> int:
     store, content = _open(config)
     try:
         if not args.no_sync:
-            _sync(config, content)
+            _sync(config, content, store=store)
         gen = _generator(config, content)
         lessons = learn(content, gen.pen, gen.prompt("learn"), today=_today())
         if not lessons:

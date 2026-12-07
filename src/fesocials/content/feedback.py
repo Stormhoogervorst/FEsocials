@@ -359,3 +359,75 @@ def learn(content: ContentStore, llm: LLM, system: str, *, days: int = 120, toda
         raise LLMError("het model gaf geen lessen terug")
     content.save_lessons(lessons, len(items))
     return lessons
+
+
+# --- input via Slack ---------------------------------------------------------------------------
+
+NEWS_PREFIX = re.compile(r"^\s*(?:product)?nieuws\s*:\s*", re.IGNORECASE)
+MIN_INPUT = 20
+
+
+def input_messages(messages: list[dict]) -> list[dict]:
+    """Losse berichten van mensen in het kanaal: geen bot, geen antwoord in een thread, niet te kort."""
+    out = []
+    for message in messages:
+        if message.get("bot_id") or message.get("subtype"):
+            continue
+        ts = str(message.get("ts") or "")
+        if message.get("thread_ts") and message.get("thread_ts") != ts:
+            continue  # een antwoord in een thread is feedback, geen input
+        text = str(message.get("text") or "").strip()
+        if len(text) < MIN_INPUT or _MARKER_RE.search(text):
+            continue
+        out.append(message)
+    return sorted(out, key=lambda m: float(m.get("ts") or 0))
+
+
+@dataclass
+class InputReport:
+    inputs: int = 0
+    news: int = 0
+
+
+def sync_inputs(store, content: ContentStore, reader, messages: list[dict], channel: str) -> InputReport:
+    """Zet losse berichten in het kanaal om in input: een uitspraak of observatie wordt een signaal,
+    een bericht dat begint met "Nieuws:" wordt productnieuws voor de Buy-posts. Elk bericht één keer;
+    de bot bevestigt in de thread."""
+    from fesocials.models import Signal
+    from fesocials.text import clip
+
+    report = InputReport()
+    for message in input_messages(messages):
+        ts = str(message.get("ts"))
+        if content.slack_input_seen(ts):
+            continue
+        text = str(message.get("text") or "").strip()
+        if NEWS_PREFIX.match(text):
+            what = NEWS_PREFIX.sub("", text, count=1).strip()
+            content.add_news(what, "", "", "", "")
+            content.mark_slack_input(ts, "news")
+            report.news += 1
+            reply = "Toegevoegd als productnieuws. Het komt in aanmerking voor een Buy-post."
+        else:
+            # Geen naam van de afzender: alleen de tekst telt (geen persoonsgegevens in de database).
+            store.ingest(
+                [
+                    Signal(
+                        source="handmatig",
+                        topic_ids=(),
+                        title=clip(text.split(". ")[0], 180),
+                        body=text,
+                        url=f"https://slack.local/{channel}/{ts}",
+                        outlet="Slack",
+                        channel="slack",
+                    )
+                ]
+            )
+            content.mark_slack_input(ts, "input")
+            report.inputs += 1
+            reply = "Toegevoegd als input. Het telt mee bij het kiezen en schrijven van de volgende posts."
+        try:
+            reader.post({"thread_ts": ts, "text": reply})
+        except Exception:
+            pass  # zonder bevestiging is de input er toch
+    return report

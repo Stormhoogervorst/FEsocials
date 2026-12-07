@@ -15,7 +15,7 @@ Niet in git (map `data/`, staat in `.gitignore`), dus zelf aanmaken:
 - `data/slack_webhook_test.txt` (en later de live-webhook): Slack incoming webhook.
 - LinkedIn-sessie: `fesocials` login-commando (zie README); de database `data/signals.db` wordt opnieuw opgebouwd door de scrapers.
 
-Tests: `.venv/bin/python -m unittest discover -s tests` (108 tests, LLM en Slack zijn gemockt).
+Tests: `.venv/bin/python -m unittest discover -s tests` (109 tests, LLM en Slack zijn gemockt).
 
 ## Onderdelen
 
@@ -28,7 +28,7 @@ Tests: `.venv/bin/python -m unittest discover -s tests` (108 tests, LLM en Slack
 ## Bekend en openstaand
 
 - Haiku 5.5 gebruikt tokens voor interne redenering: houd `max_tokens` ruim (classify 3000, cluster 4000, concept 6000), anders breekt de JSON af.
-- Input is nu vooral organisatieposts; Trust/Buy-clusters zijn bijna leeg. Voeg salesgespreksinput toe met `fesocials content add`.
+- Input: losse berichten in het Slack-kanaal (geen threadantwoord, ≥20 tekens) worden bij `content feedback` input (`sync_inputs`, bron `handmatig`, kanaal `slack`, zonder afzender); `Nieuws:` aan het begin wordt productnieuws. Tabel `slack_inputs` voorkomt dubbel; de bot bevestigt in de thread. Op de server kan ook `fesocials content add`.
 - `config/friday_cases.yaml` heeft alleen naam + systeem; zonder situatie/resultaat blijven Buy-concepten vol `[INVULLEN]`.
 - Een `content refresh` van 100 items duurt 5–7 minuten; draai in de voorgrond.
 - Content-launchd-jobs (`schedule/nl.fesocials.content-*.plist`) zijn niet geïnstalleerd en staan op `--channel test`.

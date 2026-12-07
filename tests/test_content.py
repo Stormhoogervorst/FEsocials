@@ -1427,3 +1427,41 @@ class PublishDayTests(unittest.TestCase):
         self.assertEqual(captured["body"]["targets"], [{"account_id": "acc_linkedin"}])
         self.assertNotIn("scheduled_at", captured["body"])
         self.assertNotIn("publish_now", captured["body"])
+
+
+class SlackInputTests(unittest.TestCase):
+    def test_loose_messages_become_input_news_becomes_product_news_and_threads_stay_feedback(self):
+        from fesocials.content.feedback import sync_inputs
+
+        tmp, store, content = make_env()
+        try:
+            messages = [
+                {"ts": "100.1", "user": "U1", "text": "Een vervoerder met twaalf bussen vroeg vandaag of laden op zijn huidige aansluiting kan."},
+                {"ts": "101.1", "user": "U1", "text": "Nieuws: Friday Flex stuurt nu ook laadpunten van derden aan."},
+                {"ts": "102.1", "user": "U1", "text": "Dit is feedback in een thread onder een post, geen input.", "thread_ts": "50.0"},
+                {"ts": "103.1", "bot_id": "B1", "text": "Post 1 van 3 · Concept-ID: 2026-12-08"},
+                {"ts": "104.1", "user": "U1", "text": "kort"},
+                {"ts": "105.1", "subtype": "channel_join", "text": "Storm is lid geworden van het kanaal, welkom allemaal."},
+            ]
+            replies: list[dict] = []
+
+            class Bot:
+                channel = "C1"
+
+                def post(self, message):
+                    replies.append(message)
+
+            report = sync_inputs(store, content, Bot(), messages, "C1")
+            self.assertEqual((report.inputs, report.news), (1, 1))
+            rows = store.conn.execute("SELECT body, author FROM signals WHERE channel = 'slack'").fetchall()
+            self.assertEqual(len(rows), 1)
+            self.assertIn("twaalf bussen", rows[0]["body"])
+            self.assertEqual(rows[0]["author"], "")  # geen naam van de afzender
+            self.assertEqual([n.what for n in content.news()], ["Friday Flex stuurt nu ook laadpunten van derden aan."])
+            self.assertEqual({r["thread_ts"] for r in replies}, {"100.1", "101.1"})  # bevestiging in de thread
+
+            again = sync_inputs(store, content, Bot(), messages, "C1")
+            self.assertEqual((again.inputs, again.news), (0, 0))  # elk bericht één keer
+        finally:
+            store.close()
+            tmp.cleanup()

@@ -523,6 +523,15 @@ class ContentStore:
         )
         self.conn.commit()
 
+    def slack_input_seen(self, ts: str) -> bool:
+        return self.conn.execute("SELECT 1 FROM slack_inputs WHERE ts = ?", (ts,)).fetchone() is not None
+
+    def mark_slack_input(self, ts: str, kind: str) -> None:
+        self.conn.execute(
+            "INSERT OR IGNORE INTO slack_inputs (ts, kind, added_at) VALUES (?, ?, ?)", (ts, kind, _now())
+        )
+        self.conn.commit()
+
     def save_lessons(self, lessons: list[str], based_on: int) -> None:
         self.conn.execute(
             "INSERT INTO lessons (lessons, based_on, created_at) VALUES (?, ?, ?)",
@@ -647,6 +656,11 @@ class ContentStore:
                 post_id TEXT NOT NULL DEFAULT '',
                 sent_at TEXT NOT NULL,
                 PRIMARY KEY (slot_date, fingerprint)
+            );
+            CREATE TABLE IF NOT EXISTS slack_inputs (
+                ts TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                added_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS lessons (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
