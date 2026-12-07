@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -49,6 +50,16 @@ class Page:
 
 
 @dataclass(frozen=True)
+class Listing:
+    name: str
+    url: str  # nieuwsoverzicht met paginering
+    article_pattern: str  # regex voor de artikellinks op het overzicht
+    topics: tuple[str, ...] = ()  # onderwerpen die elk artikel altijd krijgt
+    page_param: str = "page"
+    max_pages: int = 10
+
+
+@dataclass(frozen=True)
 class AppConfig:
     root: Path
     database: Path
@@ -77,6 +88,7 @@ class AppConfig:
     site_max_age_days: int = 14
     site_per_feed: int = 15
     pages: tuple[Page, ...] = ()
+    listings: tuple[Listing, ...] = ()
 
 
 def load_config(path: Path) -> AppConfig:
@@ -138,6 +150,7 @@ def load_config(path: Path) -> AppConfig:
         site_max_age_days=_int(sites_raw.get("max_age_days"), 14, "sites.max_age_days"),
         site_per_feed=_int(sites_raw.get("per_feed"), 15, "sites.per_feed"),
         pages=_pages(sites_raw.get("pages") or []),
+        listings=_listings(sites_raw.get("listings") or []),
     )
 
 
@@ -154,6 +167,34 @@ def _pages(raw: object) -> tuple[Page, ...]:
         topics = item.get("topics") or []
         pages.append(Page(str(item["name"]).strip(), url, tuple(str(t) for t in topics)))
     return tuple(pages)
+
+
+def _listings(raw: object) -> tuple[Listing, ...]:
+    if not isinstance(raw, list):
+        raise ConfigError("sites.listings moet een lijst zijn.")
+    listings: list[Listing] = []
+    for index, item in enumerate(raw, start=1):
+        if not isinstance(item, dict) or not item.get("name") or not item.get("url") or not item.get("article_pattern"):
+            raise ConfigError(f"sites.listings {index}: name, url en article_pattern zijn nodig.")
+        url = str(item["url"]).strip()
+        if not url.startswith(("https://", "http://")):
+            raise ConfigError(f"sites.listings {index}: url moet met https:// beginnen.")
+        pattern = str(item["article_pattern"])
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise ConfigError(f"sites.listings {index}: article_pattern is geen geldige regex ({exc}).") from exc
+        listings.append(
+            Listing(
+                name=str(item["name"]).strip(),
+                url=url,
+                article_pattern=pattern,
+                topics=tuple(str(t) for t in item.get("topics") or []),
+                page_param=str(item.get("page_param") or "page"),
+                max_pages=_int(item.get("max_pages"), 10, f"sites.listings {index}: max_pages"),
+            )
+        )
+    return tuple(listings)
 
 
 def _sites(raw: object) -> tuple[Site, ...]:

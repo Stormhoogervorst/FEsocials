@@ -15,11 +15,11 @@ Niet in git (map `data/`, staat in `.gitignore`), dus zelf aanmaken:
 - `data/slack_webhook_test.txt` (en later de live-webhook): Slack incoming webhook.
 - LinkedIn-sessie: `fesocials` login-commando (zie README); de database `data/signals.db` wordt opnieuw opgebouwd door de scrapers.
 
-Tests: `.venv/bin/python -m unittest discover -s tests` (111 tests, LLM en Slack zijn gemockt).
+Tests: `.venv/bin/python -m unittest discover -s tests` (116 tests, LLM en Slack zijn gemockt).
 
 ## Onderdelen
 
-- Scrapers: `src/fesocials/sources/` (LinkedIn via Playwright met opgeslagen sessie, Reddit via Arctic Shift, vaste websites via RSS in `sites.py`, lijst onder `sites.feeds` in `config.yaml`; vaste pagina's zonder feed in `pages.py`, lijst onder `sites.pages`). Onderwerpen: netcongestie, batterijopslag, laadinfra, zero_emissie. Planner geeft clusters met een item van ≤10 dagen oud 1,5× voorrang. Een gebruikt cluster komt pas na 6 weken terug, of na minstens 3 weken (`min_return_weeks`) als het sterk groeide. Dagelijkse job: `schedule/nl.fesocials.daily.plist` (launchd, macOS).
+- Scrapers: `src/fesocials/sources/` (LinkedIn via Playwright met opgeslagen sessie, Reddit via Arctic Shift, vaste websites via RSS in `sites.py`, lijst onder `sites.feeds` in `config.yaml`; vaste pagina's zonder feed in `pages.py`, lijst onder `sites.pages`; nieuwsoverzichten waarvan elk artikel meegaat, zonder zoekwoordfilter, in `listings.py`, lijst onder `sites.listings`, nu Solar Magazine opslag). Onderwerpen: netcongestie, batterijopslag, laadinfra, zero_emissie. Planner geeft clusters met een item van ≤10 dagen oud 1,5× voorrang. Een gebruikt cluster komt pas na 6 weken terug, of na minstens 3 weken (`min_return_weeks`) als het sterk groeide. Dagelijkse job: `schedule/nl.fesocials.daily.plist` (launchd, macOS).
 - Contentsysteem: `src/fesocials/content/` (classify → cluster → planner → generate → validators + LLM-review → deliver). CLI: `fesocials content add | news add/list | refresh | clusters | plan [--dry-run] | deliver`.
 - Kennisbundel: `data/kennisbundel.md` (intern, niet in git; op de server neerzetten). `knowledge.sections` in `content_plan.yaml` kiest de secties; `content/knowledge.py` laadt ze en ze gaan als gecachte context (`cache_control`) mee bij schrijven en review. Prompts volgen de werkwijze LinkedIn: bedrijfspagina, wij-vorm, derde persoon, slotregel "Volle stroom vooruit." (automatisch, `with_signature`), geen gedachtestreepjes (hard), Discover/Trust zonder actie.
 - Configuratie: `config/friday_facts.yaml`, `config/friday_cases.yaml`, `config/content_plan.yaml`. Prompts (Nederlands): `prompts/*.md`.
