@@ -4,7 +4,7 @@ Eén database voor wat er speelt rond onderwerpen waar je LinkedIn-posts over wi
 
 Reddit blokkeert verzoeken die niet uit een browser komen. Subreddits worden als groep gelezen via Arctic Shift, een openbare index van dezelfde posts. Een bredere trefwoordzoektocht gaat via PullPush als die index niet te veel verzoeken afwijst. Scrapling doet die verzoeken. De links in de brief wijzen terug naar de thread op reddit.com. De index loopt soms weken of maanden achter. De brief laat die threads dan toch zien, met de datum erbij.
 
-`linkedin_scraper` komt er alleen bij als je zelf bent ingelogd en berichten van bedrijfspagina's wilt meenemen. Profielen worden niet opgehaald. Er wordt geen wachtwoord opgeslagen.
+`linkedin_scraper` komt er alleen bij als je zelf bent ingelogd en berichten van bedrijfspagina's of gevolgde profielen wilt meenemen. Van profielen worden alleen de openbare posts en reposts gelezen (zie 'Profielen volgen'), geen profielgegevens of berichten. Er wordt geen wachtwoord opgeslagen.
 
 ## Installeren
 
@@ -107,6 +107,10 @@ Onder `sites.feeds` in `config.yaml` staan vakmedia met een RSS- of Atom-feed (E
 Onder `sites.listings` staan nieuwsoverzichten waarvan **elk** artikel meegaat, zonder zoekwoordfilter (nu: Solar Magazine, rubriek opslag). Het overzicht wordt pagina voor pagina gelezen (`?page=2`, `?page=3`, ...) tot een pagina alleen artikelen ouder dan `sites.max_age_days` heeft, of tot `max_pages`. Van elk artikel worden kop, datum (`datePublished`) en tekst opgehaald. Elk artikel krijgt de `topics` van het overzicht plus de onderwerpen die het noemt. Een overzicht toevoegen: `name`, `url`, `article_pattern` (regex voor de artikellinks) en eventueel `topics`, `page_param` en `max_pages`. Alleen deze bron: `fesocials run --only listings`. De eerste run haalt zo'n 85 artikelen op (ongeveer een minuut); daarna worden bekende artikelen bijgewerkt, niet dubbel opgeslagen.
 
 De onderwerpen zijn netcongestie, batterijopslag en laadpleinen. Bij het kiezen van een post krijgt een onderwerp met een item van de laatste tien dagen voorrang (`rotation.fresh_days` en `fresh_factor` in `config/content_plan.yaml`), zodat de posts aansluiten bij wat nu speelt.
+
+## Profielen volgen
+
+Zet in `data/linkedin_profiles.txt` één LinkedIn-profiel-URL per regel (`#` is commentaar). Het bestand staat in `data/` en dus niet in git: het zijn persoonsgegevens. Elke run opent per profiel de recente activiteit (`/recent-activity/all/`, eigen posts en reposts) en bewaart tot `linkedin.posts_per_profile` posts, met reacties, als bron (kanaal `profiel`). De links in die posts (ook `lnkd.in` en LinkedIn-artikelen onder `/pulse/`) worden geopend, tot `linkedin.profile_articles` per run, en het artikel komt als nieuws in de database (kanaal `profiel-artikel`). In het log staat "profiel 3", niet de naam. Net als de rest van de input worden namen bij het indelen weggelaten en nooit in een post genoemd. Werkt alleen met een geldige LinkedIn-sessie.
 
 ## LinkedIn-sessie
 

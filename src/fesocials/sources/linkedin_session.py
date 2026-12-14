@@ -5,7 +5,8 @@ import hashlib
 import logging
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from urllib.parse import urlencode
+from pathlib import Path
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit, urlunsplit
 
 from fesocials.config import AppConfig
 from fesocials.errors import SkipSource, SourceFailure
@@ -57,7 +58,15 @@ _EXTRACT_JS = """
         if (comments.length >= 8) break;
       }
     }
-    out.push({text, url: href, author, comments});
+    const links = [];
+    if (card) {
+      for (const a of card.querySelectorAll("a[href]")) {
+        const target = a.href || "";
+        if (target.startsWith("http") && !links.includes(target)) links.push(target);
+        if (links.length >= 20) break;
+      }
+    }
+    out.push({text, url: href, author, comments, links});
   }
   return out;
 }
@@ -79,7 +88,8 @@ _COMMENT_JS = """
 
 
 class LinkedInSessionSource:
-    """Berichten via een sessie die je zelf in de browser aanmaakt. Geen profielen."""
+    """Berichten via een sessie die je zelf in de browser aanmaakt: je feed, bedrijfspagina's, zoeken en
+    de activiteit van de profielen in `linkedin.profiles_file`, plus de artikelen die zij delen."""
 
     name = "linkedin-session"
 
@@ -193,6 +203,9 @@ async def _collect(config: AppConfig) -> CollectOutcome:
                     )
                 else:
                     warnings.append(f"{company.name}: geen posts geladen")
+            profile_signals, profile_links, profile_warnings = await _read_profiles(page, config)
+            signals.extend(profile_signals)
+            warnings.extend(profile_warnings)
             for topic in config.topics:
                 await asyncio.sleep(config.linkedin_delay)
                 try:
@@ -222,6 +235,9 @@ async def _collect(config: AppConfig) -> CollectOutcome:
                         )
                     )
             warnings.extend(await _enrich_comments(page, signals, config))
+            articles, article_warnings = await _read_articles(page, profile_links, config)
+            signals.extend(articles)
+            warnings.extend(article_warnings)
     except SourceFailure:
         raise
     except Exception as exc:
@@ -331,6 +347,7 @@ async def _read_feed(page, limit: int) -> list[dict]:
                     "url": str(row.get("url") or ""),
                     "author": clean(str(row.get("author") or "")),
                     "comments": comments,
+                    "links": [str(link) for link in (row.get("links") or [])],
                 }
             else:
                 if not current["url"] and row.get("url"):
@@ -338,6 +355,9 @@ async def _read_feed(page, limit: int) -> list[dict]:
                 for comment in comments:
                     if comment not in current["comments"]:
                         current["comments"].append(comment)
+                for link in row.get("links") or []:
+                    if str(link) not in current["links"]:
+                        current["links"].append(str(link))
             if len(found) >= limit and expanded:
                 return list(found.values())
         if round_index >= 4 and not found:
@@ -500,3 +520,135 @@ def _imports():
             "en daarna: playwright install chromium"
         ) from exc
     return BrowserManager, wait_for_manual_login
+
+
+# --- Profielen en de artikelen die zij delen ---------------------------------------------------
+
+_LINKEDIN_HOSTS = ("linkedin.com", "www.linkedin.com", "nl.linkedin.com")
+_SKIP_EXTENSIONS = (".jpg", ".jpeg", ".png", ".gif", ".webp", ".mp4", ".pdf")
+
+
+def load_profiles(path) -> list[str]:
+    """Profiel-URL's uit het bestand: één per regel, # is commentaar. Ontbreekt het bestand: geen profielen."""
+    if path is None or not Path(path).exists():
+        return []
+    profiles: list[str] = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        url = line.split("#", 1)[0].strip()
+        if "/in/" not in url:
+            continue
+        url = url.split("?", 1)[0].rstrip("/") + "/"
+        if url not in profiles:
+            profiles.append(url)
+    return profiles
+
+
+def shared_link(url: str) -> str:
+    """Een link uit een post die naar een artikel wijst, of "" als het dat niet is.
+
+    Links naar profielen, hashtags, bedrijfspagina's en de post zelf vallen weg. LinkedIn-artikelen
+    (/pulse/) en verkorte links (lnkd.in) blijven, en een omleiding via linkedin.com/redir wordt uitgepakt."""
+    url = (url or "").strip()
+    if not url.startswith(("http://", "https://")):
+        return ""
+    parts = urlsplit(url)
+    host = parts.netloc.lower()
+    if host in _LINKEDIN_HOSTS or host.endswith(".linkedin.com"):
+        if parts.path.startswith(("/redir", "/redirect", "/safety/go")):
+            target = dict(parse_qsl(parts.query)).get("url", "")
+            return shared_link(unquote(target)) if target else ""
+        if parts.path.startswith("/pulse/"):
+            return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+        return ""
+    if host == "lnkd.in":
+        return url
+    if parts.path.lower().endswith(_SKIP_EXTENSIONS):
+        return ""
+    if host.endswith(("licdn.com", "google.com", "bing.com")):
+        return ""
+    return url
+
+
+async def _read_profiles(page, config: AppConfig) -> tuple[list[Signal], list[str], list[str]]:
+    """Posts en reposts van elk profiel, en de links die erin staan."""
+    signals: list[Signal] = []
+    links: list[str] = []
+    warnings: list[str] = []
+    profiles = load_profiles(config.linkedin_profiles_file)
+    if config.linkedin_profiles_file and not profiles:
+        warnings.append(f"profielen: geen profiel-URL's in {config.linkedin_profiles_file}")
+    for number, url in enumerate(profiles, start=1):
+        label = f"profiel {number}"  # geen naam in het log
+        await asyncio.sleep(config.linkedin_delay)
+        try:
+            await _open(page, url + "recent-activity/all/")
+            rows = await _read_feed(page, config.linkedin_posts_per_profile)
+        except SourceFailure as exc:
+            warnings.append(f"{label}: {exc}")
+            if _blocked(page.url):
+                break
+            continue
+        except Exception as exc:
+            warnings.append(f"{label}: {type(exc).__name__}: {exc}")
+            continue
+        if not rows:
+            warnings.append(f"{label}: geen posts geladen")
+            continue
+        signals.extend(posts_from_feed(rows[: config.linkedin_posts_per_profile], config, channel="profiel"))
+        for row in rows[: config.linkedin_posts_per_profile]:
+            for raw in row.get("links") or []:
+                link = shared_link(str(raw))
+                if link and link not in links:
+                    links.append(link)
+    return signals, links, warnings
+
+
+async def _read_articles(page, links: list[str], config: AppConfig) -> tuple[list[Signal], list[str]]:
+    """Opent de gedeelde artikelen en bewaart ze als nieuws. Een artikel dat niet opent, slaat hij over."""
+    from fesocials.sources.listings import article
+
+    signals: list[Signal] = []
+    warnings: list[str] = []
+    seen: set[str] = set()
+    for link in links[: config.linkedin_profile_articles]:
+        await asyncio.sleep(config.linkedin_delay)
+        try:
+            await page.goto(link, wait_until="domcontentloaded", timeout=30000)
+            await page.wait_for_timeout(1500)
+            final = page.url
+            if urlsplit(final).netloc.lower() == "lnkd.in":  # tussenpagina "deze link gaat buiten LinkedIn"
+                target = await page.evaluate(
+                    """() => { const a = [...document.querySelectorAll('a[href^="http"]')]
+                        .find((n) => !/lnkd\\.in|linkedin\\.com/.test(n.href)); return a ? a.href : ""; }"""
+                )
+                if not target:
+                    continue
+                await page.goto(target, wait_until="domcontentloaded", timeout=30000)
+                await page.wait_for_timeout(1500)
+                final = page.url
+            final = shared_link(final)
+            if not final or final in seen or urlsplit(final).netloc.lower() == "lnkd.in":
+                continue
+            seen.add(final)
+            title, text, stamp = article(await page.content())
+        except Exception as exc:
+            warnings.append(f"gedeeld artikel {urlsplit(link).netloc}: {type(exc).__name__}")
+            continue
+        if not title or len(text) < 300:
+            continue
+        topics = tuple(
+            topic.id for topic in config.topics if matches_queries(f"{title} {text}", (*topic.queries, *topic.watchwords))
+        )
+        signals.append(
+            Signal(
+                source="news",
+                topic_ids=topics,
+                title=clip(title, 240),
+                body=clip(text, 4000),
+                url=final,
+                outlet=urlsplit(final).netloc.lower().removeprefix("www."),
+                channel="profiel-artikel",
+                published_at=stamp,
+            )
+        )
+    return signals, warnings
