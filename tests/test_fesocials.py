@@ -734,3 +734,158 @@ class ListingTests(unittest.TestCase):
         import re
 
         self.assertTrue(re.search(listing.article_pattern, "https://solarmagazine.nl/nieuws-zonne-energie/i45528/dubbele"))
+
+
+class LinkedInProfileTests(unittest.TestCase):
+    ARTICLE = (
+        '<html><head><script type="application/ld+json">{"headline":"Netcongestie remt bedrijven",'
+        '"datePublished":"2026-12-10T08:00:00+00:00"}</script></head><body><main><p>'
+        + "Bedrijven met een grootverbruikaansluiting wachten op transportcapaciteit en kiezen voor een batterij. " * 6
+        + "</p></main></body></html>"
+    )
+
+    def config(self, tmp, lines):
+        from dataclasses import replace
+
+        path = Path(tmp) / "profielen.txt"
+        path.write_text(lines, encoding="utf-8")
+        return replace(load_config(ROOT / "config.yaml"), linkedin_delay=0, linkedin_profiles_file=path)
+
+    def test_profiles_file_one_url_per_line_with_comments(self):
+        from fesocials.sources.linkedin_session import load_profiles
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "p.txt"
+            path.write_text(
+                "# volgen\nhttps://www.linkedin.com/in/een/\nhttps://www.linkedin.com/in/twee?trk=x  # notitie\n"
+                "https://www.linkedin.com/company/geen-profiel/\n\nhttps://www.linkedin.com/in/een\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                load_profiles(path),
+                ["https://www.linkedin.com/in/een/", "https://www.linkedin.com/in/twee/"],
+            )
+        self.assertEqual(load_profiles(None), [])
+        self.assertEqual(load_profiles(Path("/bestaat/niet.txt")), [])
+
+    def test_shared_links(self):
+        from fesocials.sources.linkedin_session import shared_link
+
+        self.assertEqual(
+            shared_link("https://www.linkedin.com/redir/redirect?url=https%3A%2F%2Fenergeia.nl%2Fa&urlhash=1"),
+            "https://energeia.nl/a",
+        )
+        self.assertEqual(shared_link("https://www.linkedin.com/pulse/titel-abc?trk=x"), "https://www.linkedin.com/pulse/titel-abc")
+        self.assertEqual(shared_link("https://lnkd.in/abc"), "https://lnkd.in/abc")
+        self.assertEqual(shared_link("https://www.solarmagazine.nl/nieuws/i1/x"), "https://www.solarmagazine.nl/nieuws/i1/x")
+        for skipped in (
+            "https://www.linkedin.com/in/iemand/",
+            "https://www.linkedin.com/feed/hashtag/?keywords=x",
+            "https://www.linkedin.com/company/stedin/",
+            "https://media.licdn.com/dms/image.jpg",
+            "https://example.com/rapport.pdf",
+            "mailto:a@b.nl",
+        ):
+            self.assertEqual(shared_link(skipped), "", skipped)
+
+    def fake_page(self, pages):
+        class Page:
+            def __init__(self):
+                self.url = ""
+                self.opened = []
+                self.html = ""
+
+            async def goto(self, url, **kwargs):
+                self.opened.append(url)
+                if url not in pages:
+                    raise RuntimeError("net::ERR_NAME_NOT_RESOLVED")
+                self.url, self.html = pages[url]
+
+            async def wait_for_timeout(self, ms):
+                return None
+
+            async def content(self):
+                return self.html
+
+            async def evaluate(self, script, *args):
+                return "https://energeia.nl/doel" if "lnkd" in script else []
+
+        return Page()
+
+    def test_profile_posts_and_their_links(self):
+        import asyncio
+        from unittest import mock
+
+        from fesocials.sources import linkedin_session as li
+
+        rows = [
+            {
+                "text": "Waarom netcongestie het tempo bepaalt voor bedrijven die willen uitbreiden en verduurzamen.",
+                "url": "https://www.linkedin.com/feed/update/urn:li:activity:1/",
+                "author": "Iemand",
+                "comments": [],
+                "links": ["https://lnkd.in/abc", "https://www.linkedin.com/in/iemand/", "https://lnkd.in/abc"],
+            }
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            config = self.config(tmp, "https://www.linkedin.com/in/een/\nhttps://www.linkedin.com/in/twee/\n")
+            page = self.fake_page({})
+            opened = []
+
+            async def fake_open(page, url):
+                opened.append(url)
+                if "twee" in url:
+                    raise SourceFailure("geen posts")
+
+            async def fake_read(page, limit):
+                return rows
+
+            with mock.patch.object(li, "_open", fake_open), mock.patch.object(li, "_read_feed", fake_read):
+                signals, links, warnings = asyncio.run(li._read_profiles(page, config))
+        self.assertEqual(opened[0], "https://www.linkedin.com/in/een/recent-activity/all/")
+        self.assertEqual(len(signals), 1)
+        self.assertEqual(signals[0].channel, "profiel")
+        self.assertIn("netcongestie", signals[0].topic_ids)
+        self.assertEqual(links, ["https://lnkd.in/abc"])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("profiel 2", warnings[0])  # geen naam in het log
+        self.assertNotIn("twee", warnings[0])
+
+    def test_shared_articles_are_opened_and_stored_as_news(self):
+        import asyncio
+
+        from fesocials.sources import linkedin_session as li
+
+        page = self.fake_page(
+            {
+                "https://lnkd.in/abc": ("https://lnkd.in/abc", "<html>tussenpagina</html>"),
+                "https://energeia.nl/doel": ("https://energeia.nl/doel", self.ARTICLE),
+                "https://www.linkedin.com/pulse/kort": ("https://www.linkedin.com/pulse/kort", "<html><body>kort</body></html>"),
+            }
+        )
+        from dataclasses import replace
+
+        config = replace(load_config(ROOT / "config.yaml"), linkedin_delay=0)
+        links = ["https://lnkd.in/abc", "https://kapot.test/x", "https://www.linkedin.com/pulse/kort"]
+        signals, warnings = asyncio.run(li._read_articles(page, links, config))
+        self.assertEqual(len(signals), 1)
+        signal = signals[0]
+        self.assertEqual(signal.url, "https://energeia.nl/doel")
+        self.assertEqual(signal.title, "Netcongestie remt bedrijven")
+        self.assertEqual(signal.source, "news")
+        self.assertEqual(signal.channel, "profiel-artikel")
+        self.assertEqual(signal.outlet, "energeia.nl")
+        self.assertIn("netcongestie", signal.topic_ids)
+        self.assertIsNotNone(signal.published_at)
+        self.assertEqual(len(warnings), 1)  # kapot.test; het te korte LinkedIn-artikel wordt stil overgeslagen
+
+    def test_article_limit(self):
+        import asyncio
+        from dataclasses import replace
+
+        from fesocials.sources import linkedin_session as li
+
+        page = self.fake_page({})
+        config = replace(load_config(ROOT / "config.yaml"), linkedin_delay=0, linkedin_profile_articles=2)
+        asyncio.run(li._read_articles(page, [f"https://x.test/{i}" for i in range(5)], config))
+        self.assertEqual(len(page.opened), 2)

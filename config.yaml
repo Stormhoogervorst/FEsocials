@@ -82,6 +82,12 @@ linkedin:
   comments_per_post: 8
   comment_posts: 15
   delay_seconds: 4
+  # Profielen volgen: één profiel-URL per regel in dit bestand. Het staat in data/ en dus niet in git
+  # (persoonsgegevens). Per profiel worden de recente posts en reposts gelezen (recent-activity/all),
+  # en de artikelen die erin gedeeld worden, worden geopend en als nieuws bewaard.
+  profiles_file: data/linkedin_profiles.txt
+  posts_per_profile: 10
+  profile_articles: 25   # zoveel gedeelde artikelen per run openen (over alle profielen samen)
   companies:
     - name: Liander
       url: https://www.linkedin.com/company/liander/

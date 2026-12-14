@@ -89,6 +89,10 @@ class AppConfig:
     site_per_feed: int = 15
     pages: tuple[Page, ...] = ()
     listings: tuple[Listing, ...] = ()
+    # Profielen om te volgen: één URL per regel in dit bestand (in data/, niet in git: persoonsgegevens).
+    linkedin_profiles_file: Path | None = None
+    linkedin_posts_per_profile: int = 10
+    linkedin_profile_articles: int = 20  # zoveel gedeelde artikelen per run openen
 
 
 def load_config(path: Path) -> AppConfig:
@@ -144,6 +148,11 @@ def load_config(path: Path) -> AppConfig:
         linkedin_comment_posts=_int(linkedin.get("comment_posts"), 15, "linkedin.comment_posts"),
         linkedin_delay=_float(linkedin.get("delay_seconds"), 4.0, "linkedin.delay_seconds"),
         companies=_companies(linkedin.get("companies") or []),
+        linkedin_profiles_file=(
+            _path(root, str(linkedin["profiles_file"])) if linkedin.get("profiles_file") else None
+        ),
+        linkedin_posts_per_profile=_int(linkedin.get("posts_per_profile"), 10, "linkedin.posts_per_profile"),
+        linkedin_profile_articles=_int(linkedin.get("profile_articles"), 20, "linkedin.profile_articles"),
         topics=topics,
         slack_legacy_posts=bool((raw.get("slack") or {}).get("legacy_posts", True)),
         sites=_sites(sites_raw.get("feeds") or []),
