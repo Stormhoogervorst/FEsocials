@@ -804,6 +804,34 @@ class GenerationTests(unittest.TestCase):
         self.assertIn("geen vrij", trust.selection.problem)  # ook uitwijken naar discover lukt niet: dat cluster is dinsdag gebruikt
         self.assertIn("Geen concept", week_messages(results)[0]["text"])
 
+    # Het model zet de eigen bron soms als feit-id in facts_used; dat mag een post niet laten afkeuren.
+    def test_the_source_cluster_in_facts_used_is_not_an_unknown_fact(self):
+        import re
+
+        def handler(phase, user):
+            draft = varied(phase, 0)
+            ids = sorted(set(re.findall(r"\bc\d{4}\b", user)))
+            self.assertTrue(ids or phase == "buy")
+            refs = [f"{prefix}{cid}" for cid in ids for prefix in ("", "cluster.", "bron.")]
+            draft["facts_used"] = [*draft.get("facts_used", []), *refs]
+            return draft
+
+        results = plan_week(self.generator(self.llm(handler)), d("2026-12-01"))
+        discover, trust = results[0].draft, results[1].draft
+        for row in (discover, trust):
+            self.assertIsNotNone(row)
+            self.assertFalse(any(re.search(r"c\d{4}$", f) for f in row.payload["facts_used"]), row.payload["facts_used"])
+            self.assertTrue(row.payload["source_cluster_ids"])
+
+    def test_only_the_selected_clusters_are_stripped(self):
+        from fesocials.content.generate import _is_cluster_ref
+
+        self.assertTrue(_is_cluster_ref("cluster.c0069", ["c0069"]))
+        self.assertTrue(_is_cluster_ref("bron.c0069", ["c0069"]))
+        self.assertTrue(_is_cluster_ref("c0069", ["c0069"]))
+        self.assertFalse(_is_cluster_ref("c0070", ["c0069"]))
+        self.assertFalse(_is_cluster_ref("claim.1", ["c0069"]))
+
 
 def phase_of_safe(system: str):
     try:
