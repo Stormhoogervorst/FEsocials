@@ -105,6 +105,7 @@ sudo tail -f /home/fesocials/fesocials/data/logs/daily.log
 | --- | --- | --- |
 | `fesocials-daily` | elke dag 07:15 | `fesocials run`: signalen ophalen |
 | `fesocials-feedback` | elke dag 07:45 | emoji en antwoorden onder de concepten uit Slack lezen |
+| `fesocials-refresh` | elke dag 08:00 | de nieuwe input van de dag indelen en clusteren (Haiku, max. 300 items) |
 | `fesocials-learn` | ma 08:30 | lessen maken uit de feedback (vanaf 3 concepten met feedback) |
 | `fesocials-content-week` | ma 09:00 | de 3 kant-en-klare posts van de week naar Slack |
 | `fesocials-backup` | elke dag 03:30 | kopie van `signals.db`, laatste 30 bewaard |

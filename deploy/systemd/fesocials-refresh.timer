@@ -1,0 +1,11 @@
+[Unit]
+Description=FEsocials: nieuwe input van de dag indelen en clusteren (Haiku)
+
+[Timer]
+# Na de scrape (07:15) en het lezen van Slack-input (07:45). Loopt een taak nog, dan wacht hij op het slot.
+OnCalendar=*-*-* 08:00:00
+Persistent=true
+RandomizedDelaySec=2min
+
+[Install]
+WantedBy=timers.target

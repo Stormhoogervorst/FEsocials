@@ -1,0 +1,12 @@
+[Unit]
+Description=FEsocials: nieuwe input van de dag indelen en clusteren (Haiku)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=fesocials
+EnvironmentFile=/home/fesocials/fesocials.env
+WorkingDirectory=/home/fesocials/fesocials
+ExecStart=/home/fesocials/fesocials/deploy/run-job.sh refresh content refresh --limit 300
+TimeoutStartSec=3h
