@@ -35,7 +35,7 @@ Alleen feiten uit het feitenblad in het bericht, de case of het aanbod dat je kr
 
 Geef alleen één JSON-object, zonder uitleg en zonder markdown eromheen:
 
-{"hook": "de eerste regel", "post_text": "de hele post, zonder de slotregel Volle stroom vooruit.", "carousel_slides": [], "poll": null, "chart": null, "cta": "", "first_comment": null, "suggested_replies": [], "facts_used": ["ids uit de bronnen, zoals claim.1, case.stamhuis of offer.partner"], "placeholders": ["[INVULLEN: ...]"]}
+{"hook": "de eerste regel", "post_text": "de hele post, zonder de slotregel Volle stroom vooruit.", "carousel_slides": [], "poll": null, "chart": null, "cta": "", "first_comment": null, "suggested_replies": [], "facts_used": ["ids uit het feitenblad, het casebestand of het nieuws, zoals claim.1, case.stamhuis of offer.partner; niet de cluster-id van de bron"], "placeholders": ["[INVULLEN: ...]"]}
 
 cta is voor Trust een lege tekst. Is er geen bewijs om stellig te antwoorden, maak de post dan een open vraag aan de markt, zonder stellige claim.
 

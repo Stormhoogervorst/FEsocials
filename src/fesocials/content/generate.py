@@ -285,7 +285,12 @@ def assemble(gen: Generator, selection: Selection, raw: dict) -> dict:
     poll = raw.get("poll") if isinstance(raw.get("poll"), dict) else None
     chart = raw.get("chart") if isinstance(raw.get("chart"), dict) else None
     comment = None  # de post gaat zonder link en zonder voorgestelde eerste reactie
-    facts_used = [str(x) for x in (raw.get("facts_used") or []) if str(x).strip()]
+    cluster_ids = [c.id for c in (selection.cluster, selection.warm_cluster) if c]
+    facts_used = [
+        str(x).strip()
+        for x in (raw.get("facts_used") or [])
+        if str(x).strip() and not _is_cluster_ref(str(x), cluster_ids)
+    ]
     for forced in _forced_facts(selection):
         if forced not in facts_used:
             facts_used.append(forced)
@@ -302,7 +307,7 @@ def assemble(gen: Generator, selection: Selection, raw: dict) -> dict:
         "cta": (str(raw.get("cta")).strip() if raw.get("cta") else ""),
         "first_comment": comment or None,
         "suggested_replies": [str(x).strip() for x in (raw.get("suggested_replies") or []) if str(x).strip()][:3],
-        "source_cluster_ids": [c.id for c in (selection.cluster, selection.warm_cluster) if c],
+        "source_cluster_ids": cluster_ids,
         "facts_used": facts_used,
         "placeholders": [],
         "review": {"passed": False, "issues": []},
@@ -314,6 +319,12 @@ def assemble(gen: Generator, selection: Selection, raw: dict) -> dict:
                 found.append(match)
     draft["placeholders"] = found
     return draft
+
+
+def _is_cluster_ref(fact_id: str, cluster_ids: list[str]) -> bool:
+    """Het model zet de eigen bron soms in facts_used ('c0069', 'cluster.c0069', 'bron.c0069').
+    Dat is geen feit uit het feitenblad maar de bron zelf, die al in source_cluster_ids staat."""
+    return fact_id.strip().rsplit(".", 1)[-1] in cluster_ids
 
 
 def _forced_facts(selection: Selection) -> list[str]:
